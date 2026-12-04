@@ -5,7 +5,8 @@ CREATE TABLE users (
     id           BIGSERIAL PRIMARY KEY,
     telegram_id  BIGINT       NOT NULL UNIQUE,
     username     VARCHAR(100),
-    current_role VARCHAR(20),          -- enum UserRole в Java; NULL = не выбрана
+    active_role  VARCHAR(20),          -- enum UserRole в Java; NULL = не выбрана
+                                         -- (current_role — reserved word в PostgreSQL)
     is_blocked   BOOLEAN      NOT NULL DEFAULT FALSE,
     created_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
 );

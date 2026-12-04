@@ -27,7 +27,7 @@ public class UserEntity {
     private String username;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "current_role", length = 20)
+    @Column(name = "active_role", length = 20)  // current_role — reserved word в PostgreSQL
     private UserRole currentRole;
 
     @Column(name = "is_blocked", nullable = false)

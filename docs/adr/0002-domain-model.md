@@ -11,7 +11,8 @@ Response, ExecutorProfile. Порт на Java/Spring Boot — шанс испр�
 
 ## Решения
 
-1. **Роли**: enum `UserRole {CUSTOMER, EXECUTOR, ADMIN}` одной колонкой `users.current_role`.
+1. **Роли**: enum `UserRole {CUSTOMER, EXECUTOR, ADMIN}` одной колонкой `users.active_role`
+   (имя `current_role` недопустимо — reserved word PostgreSQL).
    M2M-таблицы `roles`/`user_roles` из прототипа НЕТ: в v1 у пользователя одна переключаемая
    роль, и она — часть состояния пользователя. Если появится «один аккаунт — несколько ролей»,
    вернём m2m отдельным ADR.

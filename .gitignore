@@ -1,0 +1,21 @@
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### IDE ###
+.idea/
+*.iws
+*.iml
+*.ipr
+.vscode/
+.factorypath
+
+### Секреты: НИКОГДА не коммитить ###
+.env
+.env.*
+
+### прочее ###
+*.log
+logs/
+.DS_Store

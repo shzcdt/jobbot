@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: jobbot
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/jobbot}
+    username: ${DATABASE_USER:jobbot}
+    password: ${DATABASE_PASSWORD:jobbot}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+
+# Long polling официального стартера; в тестах выключается (telegrambots.enabled=false)
+telegrambots:
+  enabled: ${TELEGRAM_POLLING_ENABLED:true}
+
+bot:
+  # Токен НИКОГДА не хранится в коде/репозитории — только env/.env
+  token: ${BOT_TOKEN:}
+  username: ${BOT_USERNAME:jobbot_dev_bot}

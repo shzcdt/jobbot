@@ -1,0 +1,94 @@
+package io.github.shzcdt.jobbot.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.shzcdt.jobbot.domain.OrderEntity;
+import io.github.shzcdt.jobbot.domain.OrderStatus;
+import io.github.shzcdt.jobbot.domain.UserEntity;
+import io.github.shzcdt.jobbot.repository.OrderRepository;
+import io.github.shzcdt.jobbot.repository.OrderStatusHistoryRepository;
+import io.github.shzcdt.jobbot.repository.UserRepository;
+import io.github.shzcdt.jobbot.service.OrderLifecycleService;
+import java.math.BigDecimal;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * Ключевой интеграционный тест Фазы 3 (architecture-map раздел 6):
+ * два исполнителя одновременно захватывают один опубликованный заказ —
+ * ровно один побеждает, второй получает IllegalStateException. Реальная БД,
+ * реальные транзакции, настоящая гонка.
+ */
+@Testcontainers
+@SpringBootTest
+class CaptureRaceIT {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Autowired
+    private OrderLifecycleService lifecycle;
+
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private OrderRepository orders;
+
+    @Autowired
+    private OrderStatusHistoryRepository history;
+
+    @Test
+    void twoExecutorsGrabOneOrderExactlyOneWins() throws Exception {
+        UserEntity customer = users.save(new UserEntity(900L, "race_customer"));
+        UserEntity executor1 = users.save(new UserEntity(901L, "race_executor_1"));
+        UserEntity executor2 = users.save(new UserEntity(902L, "race_executor_2"));
+
+        OrderEntity order = orders.save(new OrderEntity(
+                "Лаба по физике", "Оформить отчёт по механике", new BigDecimal("500.0000"), customer));
+        lifecycle.publish(order, customer);
+
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> first = pool.submit(grabber(barrier, order.getId(), executor1));
+            Future<Boolean> second = pool.submit(grabber(barrier, order.getId(), executor2));
+
+            int wins = (first.get(10, TimeUnit.SECONDS) ? 1 : 0) + (second.get(10, TimeUnit.SECONDS) ? 1 : 0);
+            assertThat(wins).as("ровно один исполнитель должен победить в гонке").isEqualTo(1);
+
+            OrderEntity reloaded = orders.findById(order.getId()).orElseThrow();
+            assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.ASSIGNED);
+            UserEntity winner = reloaded.getExecutor();
+            assertThat(winner.getTelegramId()).isIn(executor1.getTelegramId(), executor2.getTelegramId());
+
+            assertThat(history.findByOrderId(order.getId())).hasSize(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private Callable<Boolean> grabber(CyclicBarrier barrier, Long orderId, UserEntity executor) {
+        return () -> {
+            barrier.await(5, TimeUnit.SECONDS);
+            try {
+                lifecycle.capture(orderId, executor);
+                return true;
+            } catch (IllegalStateException e) {
+                return false;
+            }
+        };
+    }
+}

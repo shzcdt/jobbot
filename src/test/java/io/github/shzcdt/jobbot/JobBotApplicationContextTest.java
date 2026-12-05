@@ -2,16 +2,22 @@ package io.github.shzcdt.jobbot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.shzcdt.jobbot.repository.ExecutorProfileRepository;
+import io.github.shzcdt.jobbot.repository.OrderRepository;
+import io.github.shzcdt.jobbot.repository.OrderResponseRepository;
+import io.github.shzcdt.jobbot.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsumer;
 
 /**
- * Smoke-тест Фазы 0: Spring-контекст поднимается без БД и без Docker
- * (это позволяет гонять mvn test локально на любой машине).
- * Полный контекст с PostgreSQL и накатом Flyway — FlywayMigrateIT (запускается в CI).
+ * Smoke-тест: Spring-контекст поднимается без БД и без Docker
+ * (позволяет гонять mvn test локально на любой машине).
+ * Репозитории подменяются моками: их реальная работа проверяется в
+ * DomainSchemaIT (Testcontainers, CI).
  */
 @SpringBootTest(properties = {
         "telegrambots.enabled=false",
@@ -19,9 +25,22 @@ import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsume
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration,"
+                + "org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration"
 })
 class JobBotApplicationContextTest {
+
+    @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private OrderRepository orderRepository;
+
+    @MockitoBean
+    private OrderResponseRepository orderResponseRepository;
+
+    @MockitoBean
+    private ExecutorProfileRepository executorProfileRepository;
 
     @Autowired
     private ApplicationContext context;

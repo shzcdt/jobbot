@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -50,6 +51,9 @@ class CaptureRaceIT {
     @Autowired
     private OrderStatusHistoryRepository history;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @Test
     void twoExecutorsGrabOneOrderExactlyOneWins() throws Exception {
         UserEntity customer = users.save(new UserEntity(900L, "race_customer"));
@@ -69,10 +73,14 @@ class CaptureRaceIT {
             int wins = (first.get(10, TimeUnit.SECONDS) ? 1 : 0) + (second.get(10, TimeUnit.SECONDS) ? 1 : 0);
             assertThat(wins).as("ровно один исполнитель должен победить в гонке").isEqualTo(1);
 
-            OrderEntity reloaded = orders.findById(order.getId()).orElseThrow();
-            assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.ASSIGNED);
-            UserEntity winner = reloaded.getExecutor();
-            assertThat(winner.getTelegramId()).isIn(executor1.getTelegramId(), executor2.getTelegramId());
+            // executor — LAZY-прокси вне сессии: читаем победителя прямым SQL
+            Long winnerTelegramId = jdbc.queryForObject(
+                    "SELECT u.telegram_id FROM orders o JOIN users u ON u.id = o.executor_id WHERE o.id = ?",
+                    Long.class, order.getId());
+            assertThat(winnerTelegramId).isIn(executor1.getTelegramId(), executor2.getTelegramId());
+            String status = jdbc.queryForObject(
+                    "SELECT status FROM orders WHERE id = ?", String.class, order.getId());
+            assertThat(status).isEqualTo(OrderStatus.ASSIGNED.name());
 
             assertThat(history.findByOrderId(order.getId())).hasSize(1);
         } finally {

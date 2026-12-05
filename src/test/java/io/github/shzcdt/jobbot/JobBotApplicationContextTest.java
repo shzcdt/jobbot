@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.shzcdt.jobbot.repository.ExecutorProfileRepository;
 import io.github.shzcdt.jobbot.repository.OrderRepository;
 import io.github.shzcdt.jobbot.repository.OrderResponseRepository;
+import io.github.shzcdt.jobbot.repository.OrderStatusHistoryRepository;
 import io.github.shzcdt.jobbot.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +42,9 @@ class JobBotApplicationContextTest {
 
     @MockitoBean
     private ExecutorProfileRepository executorProfileRepository;
+
+    @MockitoBean
+    private OrderStatusHistoryRepository orderStatusHistoryRepository;
 
     @Autowired
     private ApplicationContext context;

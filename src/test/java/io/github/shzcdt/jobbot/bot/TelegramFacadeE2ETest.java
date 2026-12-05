@@ -18,6 +18,8 @@ import io.github.shzcdt.jobbot.bot.state.DialogState;
 import io.github.shzcdt.jobbot.bot.state.DialogStateCache;
 import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.domain.UserEntity;
+import io.github.shzcdt.jobbot.service.OrderLifecycleService;
+import io.github.shzcdt.jobbot.service.OrderQueryService;
 import io.github.shzcdt.jobbot.service.OrderService;
 import io.github.shzcdt.jobbot.service.UserService;
 import java.math.BigDecimal;
@@ -30,8 +32,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.telegram.telegrambots.meta.api.objects.Update;
 
 /**
- * End-to-end smoke бот-слоя: фейковые Update → фасад → FSM → сервисы (моки) → мок-сендер.
- * Полный сценарий: /start → order:new → название → описание → цена → confirm.
+ * End-to-end smoke бот-слоя: фейковые Update → фасад → FSM/колбэки → сервисы (моки) → мок-сендер.
  */
 @ExtendWith(MockitoExtension.class)
 class TelegramFacadeE2ETest {
@@ -41,6 +42,12 @@ class TelegramFacadeE2ETest {
 
     @Mock
     private OrderService orderService;
+
+    @Mock
+    private OrderLifecycleService lifecycleService;
+
+    @Mock
+    private OrderQueryService orderQueryService;
 
     @Mock
     private TelegramPort port;
@@ -60,8 +67,8 @@ class TelegramFacadeE2ETest {
                         new AskPriceHandler(cache)),
                 List.of(
                         new RoleCallbackHandler(userService),
-                        new OrderDialogCallbackHandler(cache, userService, orderService),
-                        new MenuCallbackHandler()),
+                        new OrderDialogCallbackHandler(cache, userService, orderService, lifecycleService),
+                        new MenuCallbackHandler(orderQueryService)),
                 cache,
                 port);
     }
@@ -74,6 +81,8 @@ class TelegramFacadeE2ETest {
                 .thenAnswer(invocation -> new OrderEntity(
                         invocation.getArgument(1), invocation.getArgument(2),
                         invocation.getArgument(3), invocation.getArgument(0)));
+        when(lifecycleService.publish(any(OrderEntity.class), any(UserEntity.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         facade.consume(List.of(TestUpdates.textUpdate(1, 1L, "/start")));
         facade.consume(List.of(TestUpdates.callbackUpdate(2, 1L, "order:new")));
@@ -81,7 +90,6 @@ class TelegramFacadeE2ETest {
         facade.consume(List.of(TestUpdates.textUpdate(4, 1L, "Оформить отчёт по механике")));
         facade.consume(List.of(TestUpdates.textUpdate(5, 1L, "500,50")));
 
-        // на шаге цены пришла сводка с кнопками подтверждения
         verify(port).send(argThat(message ->
                 message.text().contains("500.5") && !message.buttons().isEmpty()));
 
@@ -89,8 +97,30 @@ class TelegramFacadeE2ETest {
 
         verify(orderService).createDraft(any(UserEntity.class), eq("Лаба по физике"),
                 eq("Оформить отчёт по механике"), argThat(p -> p.compareTo(new BigDecimal("500.50")) == 0));
-        verify(port).send(argThat(message -> message.text().contains("сохранено")));
+        verify(lifecycleService).publish(any(OrderEntity.class), any(UserEntity.class));
+        verify(port).send(argThat(message -> message.text().contains("опубликовано")));
         assertThat(cache.stateOf(1L)).isEqualTo(DialogState.MAIN_MENU);
+    }
+
+    @Test
+    void executorTakesOrder() {
+        when(userService.getOrCreate(2L, "ivan")).thenReturn(new UserEntity(2L, "ivan"));
+
+        facade.consume(List.of(TestUpdates.callbackUpdate(1, 2L, "order:take:77")));
+
+        verify(lifecycleService).capture(eq(77L), any(UserEntity.class));
+        verify(port).send(argThat(message -> message.text().contains("твой")));
+    }
+
+    @Test
+    void lostRaceShowsFriendlyError() {
+        when(userService.getOrCreate(2L, "ivan")).thenReturn(new UserEntity(2L, "ivan"));
+        when(lifecycleService.capture(eq(77L), any(UserEntity.class)))
+                .thenThrow(new IllegalStateException("Кто-то успел раньше тебя ⏳"));
+
+        facade.consume(List.of(TestUpdates.callbackUpdate(1, 2L, "order:take:77")));
+
+        verify(port).send(argThat(message -> message.text().contains("успел раньше")));
     }
 
     @Test

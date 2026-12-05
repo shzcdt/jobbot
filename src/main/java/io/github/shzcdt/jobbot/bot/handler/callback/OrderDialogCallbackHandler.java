@@ -1,19 +1,28 @@
 package io.github.shzcdt.jobbot.bot.handler.callback;
 
+import io.github.shzcdt.jobbot.bot.InlineButton;
 import io.github.shzcdt.jobbot.bot.OutgoingMessage;
 import io.github.shzcdt.jobbot.bot.dto.BotUpdate;
 import io.github.shzcdt.jobbot.bot.handler.CallbackHandler;
 import io.github.shzcdt.jobbot.bot.state.DialogState;
 import io.github.shzcdt.jobbot.bot.state.DialogStateCache;
 import io.github.shzcdt.jobbot.bot.state.OrderDraft;
+import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.domain.UserEntity;
+import io.github.shzcdt.jobbot.service.OrderLifecycleService;
 import io.github.shzcdt.jobbot.service.OrderService;
 import io.github.shzcdt.jobbot.service.UserService;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
- * Диалог создания заказа: order:new → FSM, order:confirm → сохранение черновика,
- * order:cancel → сброс. Публикация заказа (переход DRAFT → PUBLISHED) — фаза 3.
+ * Все callback-действия по заказам, префикс "order":
+ * - диалог создания: order:new, order:confirm, order:cancel (2 сегмента)
+ * - действия сделки: order:take:{id}, order:start:{id}, order:deliver:{id},
+ *   order:approve:{id}, order:cancel:{id} (3 сегмента)
+ *
+ * Переходы статусов валидирует OrderLifecycleService; его IllegalStateException
+ * (например «кто-то успел раньше») показывается пользователю как есть.
  */
 @Component
 public class OrderDialogCallbackHandler implements CallbackHandler {
@@ -21,11 +30,14 @@ public class OrderDialogCallbackHandler implements CallbackHandler {
     private final DialogStateCache cache;
     private final UserService userService;
     private final OrderService orderService;
+    private final OrderLifecycleService lifecycleService;
 
-    public OrderDialogCallbackHandler(DialogStateCache cache, UserService userService, OrderService orderService) {
+    public OrderDialogCallbackHandler(DialogStateCache cache, UserService userService,
+                                      OrderService orderService, OrderLifecycleService lifecycleService) {
         this.cache = cache;
         this.userService = userService;
         this.orderService = orderService;
+        this.lifecycleService = lifecycleService;
     }
 
     @Override
@@ -36,18 +48,33 @@ public class OrderDialogCallbackHandler implements CallbackHandler {
     @Override
     public OutgoingMessage handle(BotUpdate update) {
         String[] parts = update.callbackData().split(":");
-        if (parts.length != 2) {
-            return OutgoingMessage.of(update.chatId(), "🤔 Неизвестное действие");
-        }
-        return switch (parts[1]) {
-            case "new" -> startDialog(update);
-            case "confirm" -> confirm(update);
-            case "cancel" -> {
-                cache.clearDialog(update.telegramUserId());
-                yield OutgoingMessage.of(update.chatId(), "❌ Отменено. Основное меню — по команде /start");
+        try {
+            if (parts.length == 2) {
+                return switch (parts[1]) {
+                    case "new" -> startDialog(update);
+                    case "confirm" -> confirm(update);
+                    case "cancel" -> cancelDialog(update);
+                    default -> unknown(update);
+                };
             }
-            default -> OutgoingMessage.of(update.chatId(), "🤔 Неизвестное действие");
-        };
+            if (parts.length == 3) {
+                long orderId = Long.parseLong(parts[2]);
+                UserEntity user = userService.getOrCreate(update.telegramUserId(), update.username());
+                return switch (parts[1]) {
+                    case "take" -> take(update, orderId, user);
+                    case "start" -> started(update, orderId, user);
+                    case "deliver" -> delivered(update, orderId, user);
+                    case "approve" -> approved(update, orderId, user);
+                    case "cancel" -> cancelled(update, orderId, user);
+                    default -> unknown(update);
+                };
+            }
+            return unknown(update);
+        } catch (NumberFormatException e) {
+            return unknown(update);
+        } catch (IllegalStateException e) {
+            return OutgoingMessage.of(update.chatId(), "🚫 " + e.getMessage());
+        }
     }
 
     private OutgoingMessage startDialog(BotUpdate update) {
@@ -63,9 +90,51 @@ public class OrderDialogCallbackHandler implements CallbackHandler {
             return OutgoingMessage.of(update.chatId(), "Черновик пуст — начни заново через «Разместить задание».");
         }
         UserEntity user = userService.getOrCreate(update.telegramUserId(), update.username());
-        orderService.createDraft(user, draft.title(), draft.description(), draft.price());
+        OrderEntity order = orderService.createDraft(user, draft.title(), draft.description(), draft.price());
+        lifecycleService.publish(order, user);
         cache.clearDialog(update.telegramUserId());
+        return OutgoingMessage.withButtons(update.chatId(),
+                "✅ Задание опубликовано! Исполнители увидят его в ленте.\n⏳ 24 часа на отклики.",
+                List.of(List.of(new InlineButton("📚 Мои заказы", "menu:myorders"))));
+    }
+
+    private OutgoingMessage cancelDialog(BotUpdate update) {
+        cache.clearDialog(update.telegramUserId());
+        return OutgoingMessage.of(update.chatId(), "❌ Отменено. Основное меню — по команде /start");
+    }
+
+    private OutgoingMessage take(BotUpdate update, long orderId, UserEntity executor) {
+        lifecycleService.capture(orderId, executor);
+        return OutgoingMessage.withButtons(update.chatId(),
+                "✅ Заказ #%d твой! Нажми «Начать», когда приступишь.".formatted(orderId),
+                List.of(List.of(new InlineButton("🚀 Начать работу", "order:start:%d".formatted(orderId)))));
+    }
+
+    private OutgoingMessage started(BotUpdate update, long orderId, UserEntity executor) {
+        lifecycleService.startWork(orderId, executor);
+        return OutgoingMessage.withButtons(update.chatId(),
+                "🚀 Работа по заказу #%d начата. Когда закончишь — жми «Сдать».".formatted(orderId),
+                List.of(List.of(new InlineButton("📦 Сдать работу", "order:deliver:%d".formatted(orderId)))));
+    }
+
+    private OutgoingMessage delivered(BotUpdate update, long orderId, UserEntity executor) {
+        lifecycleService.deliver(orderId, executor);
         return OutgoingMessage.of(update.chatId(),
-                "✅ Задание сохранено (черновик).\nПубликация и отклики появятся в фазе 3.");
+                "📦 Работа по заказу #%d сдана! У заказчика 14 дней на проверку — или одобрит раньше.".formatted(orderId));
+    }
+
+    private OutgoingMessage approved(BotUpdate update, long orderId, UserEntity customer) {
+        lifecycleService.approve(orderId, customer);
+        return OutgoingMessage.of(update.chatId(),
+                "✅ Работа по заказу #%d принята! Оплата исполнителя — в фазе 4 (эскроу).".formatted(orderId));
+    }
+
+    private OutgoingMessage cancelled(BotUpdate update, long orderId, UserEntity actor) {
+        lifecycleService.cancel(orderId, actor, "отменено участником");
+        return OutgoingMessage.of(update.chatId(), "❌ Заказ #%d отменён.".formatted(orderId));
+    }
+
+    private OutgoingMessage unknown(BotUpdate update) {
+        return OutgoingMessage.of(update.chatId(), "🤔 Неизвестное действие");
     }
 }

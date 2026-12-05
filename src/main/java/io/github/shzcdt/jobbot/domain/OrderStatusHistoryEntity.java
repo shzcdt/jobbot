@@ -2,6 +2,8 @@ package io.github.shzcdt.jobbot.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
@@ -32,9 +34,11 @@ public class OrderStatusHistoryEntity {
     @JoinColumn(name = "order_id", nullable = false, foreignKey = @ForeignKey(name = "fk_osh_order"))
     private OrderEntity order;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "from_status", nullable = false, length = 20)
     private OrderStatus fromStatus;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "to_status", nullable = false, length = 20)
     private OrderStatus toStatus;
 

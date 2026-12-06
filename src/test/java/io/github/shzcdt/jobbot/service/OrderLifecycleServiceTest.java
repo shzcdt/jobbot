@@ -1,0 +1,129 @@
+package io.github.shzcdt.jobbot.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import io.github.shzcdt.jobbot.domain.OrderEntity;
+import io.github.shzcdt.jobbot.domain.OrderStatus;
+import io.github.shzcdt.jobbot.domain.OrderStatusHistoryEntity;
+import io.github.shzcdt.jobbot.domain.UserEntity;
+import io.github.shzcdt.jobbot.repository.OrderRepository;
+import io.github.shzcdt.jobbot.repository.OrderStatusHistoryRepository;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class OrderLifecycleServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-05T00:00:00Z");
+    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    @Mock
+    private OrderRepository orders;
+
+    @Mock
+    private OrderStatusHistoryRepository history;
+
+    private OrderLifecycleService service;
+    private UserEntity customer;
+    private UserEntity executor;
+
+    @BeforeEach
+    void setUp() {
+        service = new OrderLifecycleService(orders, history, FIXED_CLOCK);
+        customer = new UserEntity(100L, "customer");
+        executor = new UserEntity(200L, "executor");
+    }
+
+    private OrderEntity draft() {
+        return new OrderEntity("Лаба по физике", "Оформить отчёт по механике", new BigDecimal("500"), customer);
+    }
+
+    @Test
+    void publishSetsDeadlineAndWritesHistory() {
+        OrderEntity order = draft();
+        when(orders.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        OrderEntity published = service.publish(order, customer);
+
+        assertThat(published.getStatus()).isEqualTo(OrderStatus.PUBLISHED);
+        assertThat(published.getAcceptDeadline()).isEqualTo(NOW.plus(OrderLifecycleService.ACCEPT_WINDOW));
+        verify(orders).save(order);
+        verify(history).save(argThat(h ->
+                h != null
+                        && h.getFromStatus() == OrderStatus.DRAFT
+                        && h.getToStatus() == OrderStatus.PUBLISHED));
+    }
+
+    @Test
+    void captureSuccessRecordsHistory() {
+        OrderEntity published = draft();
+        published.setStatus(OrderStatus.PUBLISHED);
+        when(orders.capture(5L, executor)).thenReturn(1);
+        when(orders.findById(5L)).thenReturn(Optional.of(published));
+
+        OrderEntity captured = service.capture(5L, executor);
+
+        assertThat(captured).isSameAs(published);
+        verify(history).save(argThat(h ->
+                h != null && h.getToStatus() == OrderStatus.ASSIGNED && h.getActor() == executor));
+    }
+
+    @Test
+    void captureLostRaceThrowsUserFriendlyError() {
+        when(orders.capture(5L, executor)).thenReturn(0);
+
+        assertThatThrownBy(() -> service.capture(5L, executor))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("успел раньше");
+        verify(history, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void deliverSetsAutoApproveWindow() {
+        OrderEntity order = draft();
+        order.setStatus(OrderStatus.IN_WORK);
+        order.setExecutor(executor);
+        when(orders.findById(5L)).thenReturn(Optional.of(order));
+        when(orders.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        OrderEntity delivered = service.deliver(5L, executor);
+
+        assertThat(delivered.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+        assertThat(delivered.getAutoApproveAt()).isEqualTo(NOW.plus(OrderLifecycleService.AUTO_APPROVE_WINDOW));
+    }
+
+    @Test
+    void approveByNonCustomerIsRejected() {
+        OrderEntity order = draft();
+        order.setStatus(OrderStatus.DELIVERED);
+        when(orders.findById(5L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> service.approve(5L, executor))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("участнику");
+    }
+
+    @Test
+    void invalidTransitionIsRejected() {
+        OrderEntity completed = draft();
+        completed.setStatus(OrderStatus.COMPLETED);
+        when(orders.findById(5L)).thenReturn(Optional.of(completed));
+
+        assertThatThrownBy(() -> service.cancel(5L, customer, "передумал"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Недопустимый переход");
+    }
+}

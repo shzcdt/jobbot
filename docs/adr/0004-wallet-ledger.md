@@ -34,6 +34,13 @@ postings, проводки immutable (исправление = сторно). Э
    ESCROW` (VARCHAR(20), как enum-колонки ADR-0002 п.2); новые kinds — additive-миграция.
    Аккаунт USER — один на пользователя (частичный UNIQUE по owner_user_id), создаётся
    лениво при первой операции (top-up / hold) в той же транзакции.
+   **Соотношение с миграциями**: V3 (PR #5, уже в main) создала таблицы с kind
+   `USER | CASH_BOOK` БЕЗ сидов и БЕЗ ESCROW (сиды системных аккаунтов оставлены
+   сервисному слою — зафиксировано в комментарии V3). Всё, чего V3 не хватает под этот
+   ADR, добавляет forward-миграция V4 в фазе 4: значение kind ESCROW (контролируется
+   enum'ом Java, SQL-констрейнт не нужен), сиды CASH_BOOK/ESCROW (singletons,
+   INSERT ... ON CONFLICT DO NOTHING), constraint trigger суммы entry = 0 и
+   дополнительные индексы (см. Последствия). Migrations forward-only (ADR-0002).
 3. **Эскроу = entry в статусе PENDING (hold → commit/void), по образцу inflight-транзакций
    Blnk** — «деньги в воздухе» с финализацией:
    - **hold** (publish): entry PENDING, postings `заказчик −X → ESCROW +X`; available
@@ -100,9 +107,12 @@ postings, проводки immutable (исправление = сторно). Э
   ошибкой). IT-тест: несбалансированный insert отклоняется на commit. Тот же принцип, что
   уникальность откликов на уровне БД (ADR-0002 п.5): денежные инварианты не полагаются
   только на код-дисциплину.
-- Миграция V3 (таблицы, сиды CASH_BOOK/ESCROW, индексы `postings(account_id)`,
-  `postings(entry_id)`, `journal_entries(order_id)`, constraint trigger) пишется по этому
-  ADR отдельным PR фазы 4.
+- Миграция V3 (таблицы леджера) уже в main (PR #5): accounts / journal_entries /
+  postings, частичный UNIQUE USER-аккаунта, идемпотентность UNIQUE-ключом, CHECK
+  amount <> 0, иммутабельность без каскадов. Forward-миграция V4 по этому ADR добавляет:
+  сиды CASH_BOOK/ESCROW, constraint trigger `DEFERRABLE INITIALLY DEFERRED`
+  (сумма проводок entry = 0 на commit транзакции) и индексы `postings(entry_id)`,
+  `journal_entries(status)`.
 - Усложнения: каждый перевод = блокировки + SUM-запросы; все холды сериализуются на
   глобальной строке ESCROW (горячая точка — приемлемо на масштабе v1; при росте нагрузки —
   advisory lock или аккаунт-на-сделку, отдельный ADR); разрешение споров деньгами

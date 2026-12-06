@@ -168,10 +168,13 @@ class WalletEscrowIT {
             int wins = (first.get(15, TimeUnit.SECONDS) ? 1 : 0) + (second.get(15, TimeUnit.SECONDS) ? 1 : 0);
             assertThat(wins).as("ровно один холд должен пройти").isEqualTo(1);
 
-            // опубликован ровно один заказ, available = 0, второй — DRAFT без холда
-            long published = orders.findByStatusOrderByCreatedAtDesc(OrderStatus.PUBLISHED).stream()
-                    .filter(o -> o.getCustomer().getId().equals(customer.getId())).count();
-            assertThat(published).isEqualTo(1);
+            // Статусы читаем из БД: у побеждённого publish откатился в DRAFT,
+            // но entity в памяти потока могла остаться изменённой — источника правды нет
+            String statusA = jdbc.queryForObject(
+                    "SELECT status FROM orders WHERE id = ?", String.class, orderA.getId());
+            String statusB = jdbc.queryForObject(
+                    "SELECT status FROM orders WHERE id = ?", String.class, orderB.getId());
+            assertThat(statusA + "|" + statusB).matches("PUBLISHED\\|DRAFT|DRAFT\\|PUBLISHED");
             assertThat(wallet.availableOf(customer)).isEqualByComparingTo(BigDecimal.ZERO);
         } finally {
             pool.shutdownNow();
@@ -193,26 +196,29 @@ class WalletEscrowIT {
 
     @Test
     void unbalancedEntryRejectedByDeferredTrigger() {
-        // ADR-0004 Последствия: несбалансированный insert отклоняется на commit
+        // ADR-0004 Последствия: несбалансированный insert отклоняется на commit транзакции
         UserEntity customer = users.save(new UserEntity(1050L, "trigger_customer"));
         wallet.topUp(customer, new BigDecimal("100.0000"), "пополнение");
 
         Long userAccountId = jdbc.queryForObject(
                 "SELECT id FROM accounts WHERE owner_user_id = ?", Long.class, customer.getId());
-        Long escrowId = jdbc.queryForObject(
-                "SELECT id FROM accounts WHERE kind = 'ESCROW'", Long.class);
 
-        Long entryId = jdbc.queryForObject(
-                "INSERT INTO journal_entries (idempotency_key, status, description) "
-                        + "VALUES ('test-unbalanced-1', 'PENDING', 'сломанная проводка') RETURNING id",
-                Long.class);
-        jdbc.update("INSERT INTO postings (entry_id, account_id, amount) VALUES (?, ?, -100)", entryId, userAccountId);
-        // вторая сторона «забыта»: сумма = -100 ≠ 0 → deferred-триггер обязан отклонить commit
-
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO postings (entry_id, account_id, amount) VALUES (?, ?, 0.01)",
-                        entryId, escrowId))
+        // Единственная проводка без пары (сумма = -100 ≠ 0) в одной транзакции:
+        // deferred-триггер проверяет баланс на COMMIT и откатывает всю транзакцию
+        assertThatThrownBy(() -> txTemplate.executeWithoutResult(status -> {
+                    Long entryId = jdbc.queryForObject(
+                            "INSERT INTO journal_entries (idempotency_key, status, description) "
+                                    + "VALUES ('test-unbalanced-" + System.nanoTime() + "', 'PENDING', 'сломанная проводка') RETURNING id",
+                            Long.class);
+                    jdbc.update("INSERT INTO postings (entry_id, account_id, amount) VALUES (?, ?, -100)",
+                            entryId, userAccountId);
+                }))
+                .hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class)
                 .hasMessageContaining("не сходится");
     }
+
+    @Autowired
+    private org.springframework.transaction.support.TransactionTemplate txTemplate;
 
     @Test
     void holdIdempotencySameKeyReturnsSameEntry() {

@@ -77,7 +77,8 @@ class TelegramFacadeE2ETest {
                         new MenuCallbackHandler(orderQueryService, userService, walletService, reviewService),
                         new io.github.shzcdt.jobbot.bot.handler.callback.ReviewCallbackHandler(userService, reviewService)),
                 cache,
-                port);
+                port,
+                new ChatRateLimiter());
     }
 
     @Test

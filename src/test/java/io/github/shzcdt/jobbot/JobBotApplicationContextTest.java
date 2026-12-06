@@ -62,6 +62,10 @@ class JobBotApplicationContextTest {
     @MockitoBean
     private ReviewRepository reviewRepository;
 
+    /** Для ShedLock-провайдера (SchedulingConfig); без БД — мок, джоба за время теста не стреляет. */
+    @MockitoBean
+    private javax.sql.DataSource dataSource;
+
     @Autowired
     private ApplicationContext context;
 

@@ -32,15 +32,18 @@ public class TelegramFacade implements LongPollingUpdateConsumer {
     private final Map<String, CallbackHandler> callbackHandlers;
     private final DialogStateCache cache;
     private final TelegramPort port;
+    private final ChatRateLimiter rateLimiter;
 
     public TelegramFacade(TelegramUpdateMapper mapper,
                           List<InputHandler> inputHandlers,
                           List<CallbackHandler> callbackHandlers,
                           DialogStateCache cache,
-                          TelegramPort port) {
+                          TelegramPort port,
+                          ChatRateLimiter rateLimiter) {
         this.mapper = mapper;
         this.cache = cache;
         this.port = port;
+        this.rateLimiter = rateLimiter;
         this.stateHandlers = inputHandlers.stream()
                 .collect(Collectors.toUnmodifiableMap(InputHandler::state, Function.identity()));
         Map<String, CallbackHandler> byPrefix = new HashMap<>();
@@ -56,7 +59,12 @@ public class TelegramFacade implements LongPollingUpdateConsumer {
     @Override
     public void consume(List<Update> updates) {
         for (Update update : updates) {
-            mapper.map(update).ifPresent(this::route);
+            mapper.map(update).ifPresent(botUpdate -> {
+                // throttling: молча отбрасываем флуд (architecture-map раздел 9)
+                if (rateLimiter.allows(botUpdate)) {
+                    route(botUpdate);
+                }
+            });
         }
     }
 

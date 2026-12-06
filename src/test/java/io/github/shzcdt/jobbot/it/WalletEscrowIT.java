@@ -208,7 +208,8 @@ class WalletEscrowIT {
                 "SELECT id FROM accounts WHERE owner_user_id = ?", Long.class, customer.getId());
 
         // Единственная проводка без пары (сумма = -100 ≠ 0) в одной транзакции:
-        // deferred-триггер проверяет баланс на COMMIT и откатывает всю транзакцию
+        // deferred-триггер проверяет баланс на COMMIT и откатывает всю транзакцию.
+        // Сообщение триггера сидит в cause-цепочке (Transaction → PSQLException) — ищем корень.
         assertThatThrownBy(() -> txTemplate.executeWithoutResult(status -> {
                     Long entryId = jdbc.queryForObject(
                             "INSERT INTO journal_entries (idempotency_key, status, description) "
@@ -218,7 +219,8 @@ class WalletEscrowIT {
                             entryId, userAccountId);
                 }))
                 .hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class)
-                .hasMessageContaining("не сходится");
+                .satisfies(e -> assertThat(streamCauses(e).anyMatch(
+                        c -> c.getMessage() != null && c.getMessage().contains("не сходится"))).isTrue());
     }
 
     @Autowired
@@ -242,5 +244,15 @@ class WalletEscrowIT {
         assertThat(holdCount).isEqualTo(1); // дублей нет
         // деньги списаны один раз
         assertThat(wallet.availableOf(customer)).isEqualByComparingTo(new BigDecimal("300.0000"));
+    }
+
+    private static java.util.stream.Stream<Throwable> streamCauses(Throwable e) {
+        java.util.stream.Stream.Builder<Throwable> builder = java.util.stream.Stream.builder();
+        Throwable current = e;
+        while (current != null) {
+            builder.add(current);
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        return builder.build();
     }
 }

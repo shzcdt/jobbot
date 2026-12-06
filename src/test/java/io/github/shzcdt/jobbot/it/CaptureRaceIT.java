@@ -54,11 +54,16 @@ class CaptureRaceIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private io.github.shzcdt.jobbot.wallet.WalletService wallet;
+
     @Test
     void twoExecutorsGrabOneOrderExactlyOneWins() throws Exception {
         UserEntity customer = users.save(new UserEntity(900L, "race_customer"));
         UserEntity executor1 = users.save(new UserEntity(901L, "race_executor_1"));
         UserEntity executor2 = users.save(new UserEntity(902L, "race_executor_2"));
+        // у заказчика должны быть деньги на эскроу-холд (фаза 4)
+        wallet.topUp(customer, new BigDecimal("1000.0000"), "пополнение для гонки");
 
         OrderEntity order = orders.save(new OrderEntity(
                 "Лаба по физике", "Оформить отчёт по механике", new BigDecimal("500.0000"), customer));

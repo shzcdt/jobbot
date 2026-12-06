@@ -7,6 +7,9 @@ import io.github.shzcdt.jobbot.repository.OrderRepository;
 import io.github.shzcdt.jobbot.repository.OrderResponseRepository;
 import io.github.shzcdt.jobbot.repository.OrderStatusHistoryRepository;
 import io.github.shzcdt.jobbot.repository.UserRepository;
+import io.github.shzcdt.jobbot.wallet.AccountRepository;
+import io.github.shzcdt.jobbot.wallet.JournalEntryRepository;
+import io.github.shzcdt.jobbot.wallet.PostingRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -45,6 +48,15 @@ class JobBotApplicationContextTest {
 
     @MockitoBean
     private OrderStatusHistoryRepository orderStatusHistoryRepository;
+
+    @MockitoBean
+    private AccountRepository accountRepository;
+
+    @MockitoBean
+    private JournalEntryRepository journalEntryRepository;
+
+    @MockitoBean
+    private PostingRepository postingRepository;
 
     @Autowired
     private ApplicationContext context;

@@ -82,7 +82,10 @@ class CaptureRaceIT {
                     "SELECT status FROM orders WHERE id = ?", String.class, order.getId());
             assertThat(status).isEqualTo(OrderStatus.ASSIGNED.name());
 
-            assertThat(history.findByOrderId(order.getId())).hasSize(1);
+            // история: DRAFT→PUBLISHED (publish) + PUBLISHED→ASSIGNED (выигравший capture)
+            assertThat(history.findByOrderId(order.getId()))
+                    .extracting(h -> h.getFromStatus() + "->" + h.getToStatus())
+                    .containsExactly("DRAFT->PUBLISHED", "PUBLISHED->ASSIGNED");
         } finally {
             pool.shutdownNow();
         }

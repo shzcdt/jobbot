@@ -6,6 +6,7 @@ import io.github.shzcdt.jobbot.repository.ExecutorProfileRepository;
 import io.github.shzcdt.jobbot.repository.OrderRepository;
 import io.github.shzcdt.jobbot.repository.OrderResponseRepository;
 import io.github.shzcdt.jobbot.repository.OrderStatusHistoryRepository;
+import io.github.shzcdt.jobbot.repository.ReviewRepository;
 import io.github.shzcdt.jobbot.repository.UserRepository;
 import io.github.shzcdt.jobbot.wallet.AccountRepository;
 import io.github.shzcdt.jobbot.wallet.JournalEntryRepository;
@@ -57,6 +58,9 @@ class JobBotApplicationContextTest {
 
     @MockitoBean
     private PostingRepository postingRepository;
+
+    @MockitoBean
+    private ReviewRepository reviewRepository;
 
     @Autowired
     private ApplicationContext context;

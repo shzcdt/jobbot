@@ -105,9 +105,11 @@ class WalletEscrowIT {
         lifecycle.publish(order, customer);
         lifecycle.cancel(order.getId(), customer, "передумал");
 
-        // ADR-0004 тест 6: available восстановлен полностью
+        // ADR-0004 тест 6: available восстановлен полностью; статус — из БД
         assertThat(wallet.availableOf(customer)).isEqualByComparingTo(new BigDecimal("500.0000"));
-        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        String status = jdbc.queryForObject(
+                "SELECT status FROM orders WHERE id = ?", String.class, order.getId());
+        assertThat(status).isEqualTo(OrderStatus.CANCELLED.name());
     }
 
     @Test
@@ -116,10 +118,12 @@ class WalletEscrowIT {
         OrderEntity order = orders.save(new OrderEntity(
                 "Лаба", "Описание лабы", new BigDecimal("500.0000"), customer));
 
-        // ADR-0004 тест 7: заказ остался DRAFT, холда нет
+        // ADR-0004 тест 7: заказ остался DRAFT, холда нет — статус из БД
         assertThatThrownBy(() -> lifecycle.publish(order, customer))
                 .isInstanceOf(InsufficientFundsException.class);
-        assertThat(order.getStatus()).isEqualTo(OrderStatus.DRAFT);
+        String status = jdbc.queryForObject(
+                "SELECT status FROM orders WHERE id = ?", String.class, order.getId());
+        assertThat(status).isEqualTo(OrderStatus.DRAFT.name());
         assertThat(entries.findByIdempotencyKey("hold:order:" + order.getId())).isEmpty();
     }
 

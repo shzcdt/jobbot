@@ -50,6 +50,12 @@ class TelegramFacadeE2ETest {
     private OrderQueryService orderQueryService;
 
     @Mock
+    private io.github.shzcdt.jobbot.wallet.WalletService walletService;
+
+    @Mock
+    private io.github.shzcdt.jobbot.service.ReviewService reviewService;
+
+    @Mock
     private TelegramPort port;
 
     private TelegramFacade facade;
@@ -68,7 +74,8 @@ class TelegramFacadeE2ETest {
                 List.of(
                         new RoleCallbackHandler(userService),
                         new OrderDialogCallbackHandler(cache, userService, orderService, lifecycleService),
-                        new MenuCallbackHandler(orderQueryService)),
+                        new MenuCallbackHandler(orderQueryService, userService, walletService, reviewService),
+                        new io.github.shzcdt.jobbot.bot.handler.callback.ReviewCallbackHandler(userService, reviewService)),
                 cache,
                 port);
     }

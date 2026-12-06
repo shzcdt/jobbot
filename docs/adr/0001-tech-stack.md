@@ -25,8 +25,10 @@ telegrambots сверен по исходникам rubenlagus/TelegramBots (л�
 4. **Изоляция Telegram-типов**: `org.telegram.*` не покидают пакет `bot/`; сервисы и домен
    работают с собственными DTO (правило из architecture-map, раздел 2).
 5. **События v1**: Spring `@TransactionalEventListener` (AFTER_COMMIT) + Spring Modulith
-   (BOM **2.0.10** — линия, совместимая с Boot 3.5; более новые линии 2.1/2.2 таргетят Boot 4.x).
-   Kafka в v1 не подключается; эволюция (transactional outbox + Kafka) описана в docs/future-work.md.
+   (BOM **1.4.14** — линия для Boot 3.5; линии Modulith 2.x таргетят Spring Boot 4 и
+   несовместимы с 3.5 — проверено фактически при реализации фазы 5: NoClassDefFoundError
+   Boot-4-классов на 2.0.10). Kafka в v1 не подключается; эволюция (transactional outbox +
+   Kafka) описана в docs/future-work.md.
 6. **Деньги**: `BigDecimal` в Java, `NUMERIC(19,4)` в PostgreSQL; леджер
    accounts / journal_entries / postings; проводки immutable (исправление = сторно).
 7. **Корневой пакет**: `io.github.shzcdt.jobbot`.

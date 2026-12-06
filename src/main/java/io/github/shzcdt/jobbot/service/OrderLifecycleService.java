@@ -5,12 +5,18 @@ import io.github.shzcdt.jobbot.domain.OrderStatus;
 import io.github.shzcdt.jobbot.domain.OrderStatusHistoryEntity;
 import io.github.shzcdt.jobbot.domain.OrderTransitions;
 import io.github.shzcdt.jobbot.domain.UserEntity;
+import io.github.shzcdt.jobbot.domain.events.OrderCancelledEvent;
+import io.github.shzcdt.jobbot.domain.events.OrderCompletedEvent;
+import io.github.shzcdt.jobbot.domain.events.OrderDeliveredEvent;
+import io.github.shzcdt.jobbot.domain.events.OrderPublishedEvent;
+import io.github.shzcdt.jobbot.domain.events.OrderTakenEvent;
 import io.github.shzcdt.jobbot.repository.OrderRepository;
 import io.github.shzcdt.jobbot.repository.OrderStatusHistoryRepository;
 import io.github.shzcdt.jobbot.wallet.WalletService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,15 +36,18 @@ public class OrderLifecycleService {
     private final OrderStatusHistoryRepository history;
     private final Clock clock;
     private final WalletService wallet;
+    private final ApplicationEventPublisher events;
 
     public OrderLifecycleService(OrderRepository orders,
                                  OrderStatusHistoryRepository history,
                                  Clock clock,
-                                 WalletService wallet) {
+                                 WalletService wallet,
+                                 ApplicationEventPublisher events) {
         this.orders = orders;
         this.history = history;
         this.clock = clock;
         this.wallet = wallet;
+        this.events = events;
     }
 
     /** DRAFT → PUBLISHED: эскроу-холд цены (та же транзакция) + 24ч на отклик. */
@@ -51,7 +60,10 @@ public class OrderLifecycleService {
         order.setStatus(OrderStatus.PUBLISHED);
         order.setAcceptDeadline(Instant.now(clock).plus(ACCEPT_WINDOW));
         recordHistory(order, from, OrderStatus.PUBLISHED, actor, null);
-        return orders.save(order);
+        OrderEntity saved = orders.save(order);
+        events.publishEvent(new OrderPublishedEvent(
+                saved.getId(), saved.getCustomer().getTelegramId(), saved.getPrice()));
+        return saved;
     }
 
     /**
@@ -69,6 +81,8 @@ public class OrderLifecycleService {
         }
         OrderEntity order = orders.findById(orderId).orElseThrow();
         recordHistory(order, OrderStatus.PUBLISHED, OrderStatus.ASSIGNED, executor, null);
+        events.publishEvent(new OrderTakenEvent(
+                order.getId(), order.getCustomer().getTelegramId(), executor.getTelegramId()));
         return order;
     }
 
@@ -94,7 +108,11 @@ public class OrderLifecycleService {
         order.setStatus(OrderStatus.DELIVERED);
         order.setAutoApproveAt(Instant.now(clock).plus(AUTO_APPROVE_WINDOW));
         recordHistory(order, from, OrderStatus.DELIVERED, actor, null);
-        return orders.save(order);
+        OrderEntity saved = orders.save(order);
+        events.publishEvent(new OrderDeliveredEvent(
+                saved.getId(), saved.getCustomer().getTelegramId(),
+                saved.getExecutor().getTelegramId()));
+        return saved;
     }
 
     /** DELIVERED → COMPLETED: заказчик принял работу; эскроу commit → выплата исполнителю. */
@@ -107,7 +125,11 @@ public class OrderLifecycleService {
         order.setStatus(OrderStatus.COMPLETED);
         wallet.commitOrder(order, order.getExecutor(), order.getPrice());
         recordHistory(order, from, OrderStatus.COMPLETED, actor, null);
-        return orders.save(order);
+        OrderEntity saved = orders.save(order);
+        events.publishEvent(new OrderCompletedEvent(
+                saved.getId(), saved.getCustomer().getTelegramId(),
+                saved.getExecutor().getTelegramId()));
+        return saved;
     }
 
     /** Отмена заказа участником; эскроу-бронь возвращается заказчику (void). */
@@ -119,7 +141,11 @@ public class OrderLifecycleService {
         order.setStatus(OrderStatus.CANCELLED);
         wallet.voidOrder(order.getId());
         recordHistory(order, from, OrderStatus.CANCELLED, actor, reason);
-        return orders.save(order);
+        OrderEntity saved = orders.save(order);
+        events.publishEvent(new OrderCancelledEvent(
+                saved.getId(), saved.getCustomer().getTelegramId(),
+                saved.getExecutor() == null ? null : saved.getExecutor().getTelegramId()));
+        return saved;
     }
 
     private void requireActor(UserEntity expected, UserEntity actual) {

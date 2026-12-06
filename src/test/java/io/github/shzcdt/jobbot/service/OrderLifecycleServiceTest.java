@@ -40,13 +40,16 @@ class OrderLifecycleServiceTest {
     @Mock
     private WalletService wallet;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
     private OrderLifecycleService service;
     private UserEntity customer;
     private UserEntity executor;
 
     @BeforeEach
     void setUp() {
-        service = new OrderLifecycleService(orders, history, FIXED_CLOCK, wallet);
+        service = new OrderLifecycleService(orders, history, FIXED_CLOCK, wallet, eventPublisher);
         customer = new UserEntity(100L, "customer");
         executor = new UserEntity(200L, "executor");
     }
@@ -134,6 +137,11 @@ class OrderLifecycleServiceTest {
         service.approve(5L, customer);
 
         verify(wallet).commitOrder(order, executor, order.getPrice());
+        // событие завершения сделки опубликовано (уведомления слушают после коммита)
+        verify(eventPublisher).publishEvent(argThat((Object e) ->
+                e instanceof io.github.shzcdt.jobbot.domain.events.OrderCompletedEvent completed
+                        && completed.customerTelegramId() == 100L
+                        && completed.executorTelegramId() == 200L));
     }
 
     @Test

@@ -6,6 +6,20 @@
 ## [Unreleased]
 
 ### Added
+- **Фаза 5 — события и отзывы**: доменные события (Published/Taken/Delivered/
+  Completed/Cancelled) публикуются в транзакциях переходов, слушатель уведомлений
+  AFTER_COMMIT (матрица уведомлений + кнопки оценки ⭐1–5 после завершения сделки).
+  Отзывы: двусторонние, один на сделку от стороны (UNIQUE на уровне БД), только для
+  COMPLETED, рейтинг = AVG по цели, `menu:profile` (баланс + рейтинг).
+  Spring Modulith starter-core 1.4.14. Персистентный реестр публикаций — future work
+  (линия Modulith 1.4.x имеет другую схему реестра). (PR #9, ADR-0005)
+- **Фаза 4 — кошелёк-эскроу**: леджер двойной записи (accounts / journal_entries /
+  postings, V3+V4), WalletService (topUp / hold / commit / void) с идемпотентностью
+  по ключам Stripe-паттерна, FOR UPDATE в отсортированном по id порядке,
+  deferred-триггер суммы проводок = 0, эскроу интегрирован в жизненный цикл
+  (publish→hold, approve→commit, cancel→void, недостаток средств откатывает
+  публикацию), JaCoCo ≥70% на wallet. 7 интеграционных тестов в Testcontainers,
+  включая гонку холдов. (PR #7, ADR-0004)
 - **Фаза 3 — жизненный цикл заказа**: карта переходов `OrderTransitions`
   (единый источник правды), `OrderLifecycleService` (publish / capture / startWork /
   deliver / approve / cancel), атомарный захват заказа

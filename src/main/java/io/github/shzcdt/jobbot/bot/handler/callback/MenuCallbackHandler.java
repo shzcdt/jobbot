@@ -5,13 +5,18 @@ import io.github.shzcdt.jobbot.bot.OutgoingMessage;
 import io.github.shzcdt.jobbot.bot.dto.BotUpdate;
 import io.github.shzcdt.jobbot.bot.handler.CallbackHandler;
 import io.github.shzcdt.jobbot.domain.OrderEntity;
+import io.github.shzcdt.jobbot.domain.UserEntity;
 import io.github.shzcdt.jobbot.service.OrderQueryService;
+import io.github.shzcdt.jobbot.service.ReviewService;
+import io.github.shzcdt.jobbot.service.UserService;
+import io.github.shzcdt.jobbot.wallet.WalletService;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
- * Витрины меню: лента доступных заказов (исполнителю), мои заказы, мои работы.
+ * Витрины меню: лента доступных заказов (исполнителю), мои заказы, мои работы, профиль.
  * Максимум 5 позиций в сообщении — читаемость важнее полноты.
  */
 @Component
@@ -20,9 +25,16 @@ public class MenuCallbackHandler implements CallbackHandler {
     private static final int LIMIT = 5;
 
     private final OrderQueryService orderQueryService;
+    private final UserService userService;
+    private final WalletService walletService;
+    private final ReviewService reviewService;
 
-    public MenuCallbackHandler(OrderQueryService orderQueryService) {
+    public MenuCallbackHandler(OrderQueryService orderQueryService, UserService userService,
+                               WalletService walletService, ReviewService reviewService) {
         this.orderQueryService = orderQueryService;
+        this.userService = userService;
+        this.walletService = walletService;
+        this.reviewService = reviewService;
     }
 
     @Override
@@ -40,8 +52,21 @@ public class MenuCallbackHandler implements CallbackHandler {
             case "find" -> availableOrders(update);
             case "myorders" -> myOrders(update);
             case "myjobs" -> myJobs(update);
+            case "profile" -> profile(update);
             default -> OutgoingMessage.of(update.chatId(), "🤔 Неизвестное действие");
         };
+    }
+
+    /** Профиль: баланс кошелька + рейтинг исполнителя/заказчика (ADR-0005 п.8). */
+    private OutgoingMessage profile(BotUpdate update) {
+        UserEntity user = userService.getOrCreate(update.telegramUserId(), update.username());
+        BigDecimal balance = walletService.availableOf(user);
+        ReviewService.RatingSummary rating = reviewService.ratingOf(user);
+        String ratingText = rating.count() == 0
+                ? "нет отзывов"
+                : "%.1f ★ (%d отз.)".formatted(rating.average(), rating.count());
+        return OutgoingMessage.of(update.chatId(),
+                "👤 Профиль\n💰 Баланс: %s ₽\n⭐ Рейтинг: %s".formatted(balance.toPlainString(), ratingText));
     }
 
     private OutgoingMessage availableOrders(BotUpdate update) {

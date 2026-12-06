@@ -13,6 +13,7 @@ import io.github.shzcdt.jobbot.domain.OrderStatusHistoryEntity;
 import io.github.shzcdt.jobbot.domain.UserEntity;
 import io.github.shzcdt.jobbot.repository.OrderRepository;
 import io.github.shzcdt.jobbot.repository.OrderStatusHistoryRepository;
+import io.github.shzcdt.jobbot.wallet.WalletService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -36,13 +37,16 @@ class OrderLifecycleServiceTest {
     @Mock
     private OrderStatusHistoryRepository history;
 
+    @Mock
+    private WalletService wallet;
+
     private OrderLifecycleService service;
     private UserEntity customer;
     private UserEntity executor;
 
     @BeforeEach
     void setUp() {
-        service = new OrderLifecycleService(orders, history, FIXED_CLOCK);
+        service = new OrderLifecycleService(orders, history, FIXED_CLOCK, wallet);
         customer = new UserEntity(100L, "customer");
         executor = new UserEntity(200L, "executor");
     }
@@ -60,11 +64,25 @@ class OrderLifecycleServiceTest {
 
         assertThat(published.getStatus()).isEqualTo(OrderStatus.PUBLISHED);
         assertThat(published.getAcceptDeadline()).isEqualTo(NOW.plus(OrderLifecycleService.ACCEPT_WINDOW));
+        // эскроу-холд вызван в той же транзакции публикации (ADR-0004 п.8)
+        verify(wallet).holdForOrder(order, customer, order.getPrice());
         verify(orders).save(order);
         verify(history).save(argThat(h ->
                 h != null
                         && h.getFromStatus() == OrderStatus.DRAFT
                         && h.getToStatus() == OrderStatus.PUBLISHED));
+    }
+
+    @Test
+    void publishWithoutFundsRollsBackTransition() {
+        OrderEntity order = draft();
+        org.mockito.Mockito.doThrow(new io.github.shzcdt.jobbot.wallet.InsufficientFundsException("мало денег"))
+                .when(wallet).holdForOrder(order, customer, order.getPrice());
+
+        assertThatThrownBy(() -> service.publish(order, customer))
+                .isInstanceOf(io.github.shzcdt.jobbot.wallet.InsufficientFundsException.class);
+        // статус заказа не изменился — переход откатился целиком
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.DRAFT);
     }
 
     @Test
@@ -103,6 +121,19 @@ class OrderLifecycleServiceTest {
 
         assertThat(delivered.getStatus()).isEqualTo(OrderStatus.DELIVERED);
         assertThat(delivered.getAutoApproveAt()).isEqualTo(NOW.plus(OrderLifecycleService.AUTO_APPROVE_WINDOW));
+    }
+
+    @Test
+    void approvePaysExecutorViaEscrowCommit() {
+        OrderEntity order = draft();
+        order.setStatus(OrderStatus.DELIVERED);
+        order.setExecutor(executor);
+        when(orders.findById(5L)).thenReturn(Optional.of(order));
+        when(orders.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.approve(5L, customer);
+
+        verify(wallet).commitOrder(order, executor, order.getPrice());
     }
 
     @Test

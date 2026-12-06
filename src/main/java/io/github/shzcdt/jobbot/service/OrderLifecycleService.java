@@ -7,6 +7,7 @@ import io.github.shzcdt.jobbot.domain.OrderTransitions;
 import io.github.shzcdt.jobbot.domain.UserEntity;
 import io.github.shzcdt.jobbot.repository.OrderRepository;
 import io.github.shzcdt.jobbot.repository.OrderStatusHistoryRepository;
+import io.github.shzcdt.jobbot.wallet.WalletService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,20 +29,25 @@ public class OrderLifecycleService {
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository history;
     private final Clock clock;
+    private final WalletService wallet;
 
     public OrderLifecycleService(OrderRepository orders,
                                  OrderStatusHistoryRepository history,
-                                 Clock clock) {
+                                 Clock clock,
+                                 WalletService wallet) {
         this.orders = orders;
         this.history = history;
         this.clock = clock;
+        this.wallet = wallet;
     }
 
-    /** DRAFT → PUBLISHED: заказ виден исполнителям, тикает 24ч на отклик. */
+    /** DRAFT → PUBLISHED: эскроу-холд цены (та же транзакция) + 24ч на отклик. */
     @Transactional
     public OrderEntity publish(OrderEntity order, UserEntity actor) {
         OrderStatus from = order.getStatus();
         OrderTransitions.require(from, OrderStatus.PUBLISHED);
+        // Недостаточно средств → исключение откатывает и переход, и холд (ADR-0004 п.8)
+        wallet.holdForOrder(order, order.getCustomer(), order.getPrice());
         order.setStatus(OrderStatus.PUBLISHED);
         order.setAcceptDeadline(Instant.now(clock).plus(ACCEPT_WINDOW));
         recordHistory(order, from, OrderStatus.PUBLISHED, actor, null);
@@ -91,7 +97,7 @@ public class OrderLifecycleService {
         return orders.save(order);
     }
 
-    /** DELIVERED → COMPLETED: заказчик принял работу (эскроу commit — фаза 4). */
+    /** DELIVERED → COMPLETED: заказчик принял работу; эскроу commit → выплата исполнителю. */
     @Transactional
     public OrderEntity approve(Long orderId, UserEntity actor) {
         OrderEntity order = orders.findById(orderId).orElseThrow();
@@ -99,17 +105,19 @@ public class OrderLifecycleService {
         OrderStatus from = order.getStatus();
         OrderTransitions.require(from, OrderStatus.COMPLETED);
         order.setStatus(OrderStatus.COMPLETED);
+        wallet.commitOrder(order, order.getExecutor(), order.getPrice());
         recordHistory(order, from, OrderStatus.COMPLETED, actor, null);
         return orders.save(order);
     }
 
-    /** Отмена заказа участником (разрешённые статусы — по карте переходов). */
+    /** Отмена заказа участником; эскроу-бронь возвращается заказчику (void). */
     @Transactional
     public OrderEntity cancel(Long orderId, UserEntity actor, String reason) {
         OrderEntity order = orders.findById(orderId).orElseThrow();
         OrderStatus from = order.getStatus();
         OrderTransitions.require(from, OrderStatus.CANCELLED);
         order.setStatus(OrderStatus.CANCELLED);
+        wallet.voidOrder(order.getId());
         recordHistory(order, from, OrderStatus.CANCELLED, actor, reason);
         return orders.save(order);
     }

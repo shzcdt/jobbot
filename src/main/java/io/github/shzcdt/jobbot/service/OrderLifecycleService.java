@@ -148,6 +148,37 @@ public class OrderLifecycleService {
         return saved;
     }
 
+    /** PUBLISHED → EXPIRED: дедлайн отклика истёк; эскроу-бронь возвращена заказчику (джоба, фаза 6). */
+    @Transactional
+    public OrderEntity expire(Long orderId) {
+        OrderEntity order = orders.findById(orderId).orElseThrow();
+        OrderStatus from = order.getStatus();
+        OrderTransitions.require(from, OrderStatus.EXPIRED);
+        order.setStatus(OrderStatus.EXPIRED);
+        wallet.voidOrder(order.getId());
+        recordHistory(order, from, OrderStatus.EXPIRED, null, "истёк дедлайн отклика (24ч)");
+        OrderEntity saved = orders.save(order);
+        events.publishEvent(new io.github.shzcdt.jobbot.domain.events.OrderExpiredEvent(
+                saved.getId(), saved.getCustomer().getTelegramId()));
+        return saved;
+    }
+
+    /** DELIVERED → COMPLETED автоматически: 14 дней прошло без реакции заказчика (джоба, фаза 6). */
+    @Transactional
+    public OrderEntity autoApprove(Long orderId) {
+        OrderEntity order = orders.findById(orderId).orElseThrow();
+        OrderStatus from = order.getStatus();
+        OrderTransitions.require(from, OrderStatus.COMPLETED);
+        order.setStatus(OrderStatus.COMPLETED);
+        wallet.commitOrder(order, order.getExecutor(), order.getPrice());
+        recordHistory(order, from, OrderStatus.COMPLETED, null, "авто-принятие (14 дней)");
+        OrderEntity saved = orders.save(order);
+        events.publishEvent(new OrderCompletedEvent(
+                saved.getId(), saved.getCustomer().getTelegramId(),
+                saved.getExecutor().getTelegramId()));
+        return saved;
+    }
+
     private void requireActor(UserEntity expected, UserEntity actual) {
         // сравнение по telegram id: он неизменяем и всегда задан (в отличие от суррогатного PK)
         if (expected == null || actual == null

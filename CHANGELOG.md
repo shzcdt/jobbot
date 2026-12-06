@@ -6,6 +6,12 @@
 ## [Unreleased]
 
 ### Added
+- **Фаза 7 — прод-обвязка**: Dockerfile + docker-compose (PostgreSQL 16 + бот,
+  healthcheck, one-command start), раздел «Развёртывание» в README.
+- **Фаза 6 — таймауты и throttling**: OrderTimeoutJob (ShedLock 7.12.0, V6 —
+  один запуск на кластер): заказ не взят за 24ч → EXPIRED + возврат эскроу;
+  работа не принята за 14 дней → авто-принятие + выплата исполнителю.
+  Throttling: bucket4j 8.23.0, 10 команд/10 сек на чат. (TimeoutJobIT)
 - **Фаза 5 — события и отзывы**: доменные события (Published/Taken/Delivered/
   Completed/Cancelled) публикуются в транзакциях переходов, слушатель уведомлений
   AFTER_COMMIT (матрица уведомлений + кнопки оценки ⭐1–5 после завершения сделки).

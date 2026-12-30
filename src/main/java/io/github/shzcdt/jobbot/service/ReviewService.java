@@ -34,12 +34,20 @@ public class ReviewService {
         if (rating < 1 || rating > 5) {
             throw new IllegalArgumentException("Оценка должна быть от 1 до 5 звёзд");
         }
-        OrderEntity order = orders.findById(orderId).orElseThrow();
+        OrderEntity order = orders.findForUpdate(orderId).orElseThrow();
         if (order.getStatus() != OrderStatus.COMPLETED) {
             throw new IllegalStateException("Отзыв можно оставить только на завершённый заказ");
         }
 
         UserEntity target = resolveTarget(order, author);
+        var previous = reviews.findByOrderIdAndAuthorId(orderId, author.getId());
+        if (previous.isPresent()) {
+            ReviewEntity review = previous.get();
+            if (review.getRating() == rating && java.util.Objects.equals(review.getBody(), body)) {
+                return review;
+            }
+            throw new AlreadyReviewedException("Отзыв на этот заказ уже оставлен");
+        }
         try {
             return reviews.save(new ReviewEntity(order, author, target, rating, body));
         } catch (DataIntegrityViolationException e) {
@@ -56,6 +64,9 @@ public class ReviewService {
     }
 
     private UserEntity resolveTarget(OrderEntity order, UserEntity author) {
+        if (author == null || author.isBlocked()) {
+            throw new OrderAccessException("Действие доступно только участнику сделки");
+        }
         boolean isCustomer = order.getCustomer() != null
                 && order.getCustomer().getTelegramId().equals(author.getTelegramId());
         boolean isExecutor = order.getExecutor() != null
@@ -66,7 +77,7 @@ public class ReviewService {
         if (isExecutor) {
             return order.getCustomer();
         }
-        throw new IllegalStateException("Отзыв может оставить только участник сделки");
+        throw new OrderAccessException("Отзыв может оставить только участник сделки");
     }
 
     public record RatingSummary(double average, long count) {

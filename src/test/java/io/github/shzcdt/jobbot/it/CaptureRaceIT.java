@@ -96,15 +96,43 @@ class CaptureRaceIT {
         }
     }
 
-    private Callable<Boolean> grabber(CyclicBarrier barrier, Long orderId, UserEntity executor) {
+    @Test
+    void concurrentDeliveryAndCancellationHaveOneWinner() throws Exception {
+        UserEntity customer = users.save(new UserEntity(910L, "cancel_customer"));
+        UserEntity executor = users.save(new UserEntity(911L, "deliver_executor"));
+        wallet.topUp(customer, new BigDecimal("100"), "virtual");
+        OrderEntity order = orders.save(new OrderEntity("Delivery race", "Description",
+                new BigDecimal("100"), customer));
+        lifecycle.publish(order, customer);
+        lifecycle.capture(order.getId(), executor);
+        lifecycle.startWork(order.getId(), executor);
+
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var delivery = pool.submit(compete(barrier, () -> lifecycle.deliver(order.getId(), executor)));
+            var cancel = pool.submit(compete(barrier, () -> lifecycle.cancel(order.getId(), customer, null)));
+            assertThat(delivery.get(10, TimeUnit.SECONDS)).isNotEqualTo(cancel.get(10, TimeUnit.SECONDS));
+        }
+        OrderStatus status = orders.findById(order.getId()).orElseThrow().getStatus();
+        assertThat(status).isIn(OrderStatus.DELIVERED, OrderStatus.CANCELLED);
+        assertThat(history.findByOrderId(order.getId())).hasSize(4);
+        assertThat(wallet.availableOf(customer)).isEqualByComparingTo(
+                status == OrderStatus.CANCELLED ? "100" : "0");
+    }
+
+    private Callable<Boolean> compete(CyclicBarrier barrier, Runnable action) {
         return () -> {
             barrier.await(5, TimeUnit.SECONDS);
             try {
-                lifecycle.capture(orderId, executor);
+                action.run();
                 return true;
             } catch (IllegalStateException e) {
                 return false;
             }
         };
+    }
+
+    private Callable<Boolean> grabber(CyclicBarrier barrier, Long orderId, UserEntity executor) {
+        return compete(barrier, () -> lifecycle.capture(orderId, executor));
     }
 }

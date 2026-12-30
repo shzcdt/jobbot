@@ -21,7 +21,7 @@ import java.time.Instant;
 @Entity
 @Table(name = "orders", indexes = {
         @Index(name = "idx_orders_status", columnList = "status"),
-        @Index(name = "idx_orders_customer", columnList = "customer_id")
+        @Index(name = "idx_orders_customer_recent", columnList = "customer_id, created_at DESC, id DESC")
 })
 public class OrderEntity {
 

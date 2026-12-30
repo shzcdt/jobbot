@@ -69,6 +69,10 @@ public class ReviewEntity {
         return id;
     }
 
+    public String getBody() {
+        return body;
+    }
+
     public int getRating() {
         return rating;
     }

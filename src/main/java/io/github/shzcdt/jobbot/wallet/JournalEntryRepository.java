@@ -1,10 +1,8 @@
 package io.github.shzcdt.jobbot.wallet;
 
-import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,7 +17,7 @@ public interface JournalEntryRepository extends JpaRepository<JournalEntryEntity
      * Атомарный guarded-флип статуса (ADR-0004 п.3, паттерн capture):
      * 1 строка — флип удался; 0 — entry не PENDING (уже финализирована).
      */
-    @Modifying(clearAutomatically = true)
+    @Modifying
     @Query("""
             UPDATE JournalEntryEntity e
             SET e.status = :to

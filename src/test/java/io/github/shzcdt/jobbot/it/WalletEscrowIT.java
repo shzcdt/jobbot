@@ -140,10 +140,10 @@ class WalletEscrowIT {
         lifecycle.deliver(order.getId(), executor);
         lifecycle.approve(order.getId(), customer);
 
-        // повторный approve упадёт на карте переходов (COMPLETED терминален) — это и есть
-        // первый барьер; проверяем, что денег при этом не двинулось
-        assertThatThrownBy(() -> lifecycle.approve(order.getId(), customer))
-                .isInstanceOf(IllegalStateException.class);
+        assertThat(lifecycle.approve(order.getId(), customer).getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM order_status_history WHERE order_id = ? AND to_status = 'COMPLETED'
+                """, Long.class, order.getId())).isEqualTo(1L);
         assertThat(wallet.availableOf(executor)).isEqualByComparingTo(new BigDecimal("250.0000"));
 
         // прямой повторный void уже завершённой брони — no-op (ADR-0004 п.3)
@@ -183,6 +183,25 @@ class WalletEscrowIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void concurrentFirstTopUpWithSameKeyCreatesOneAccountAndEntry() throws Exception {
+        UserEntity user = users.save(new UserEntity(1070L, "retry_topup"));
+        var requestId = java.util.UUID.randomUUID();
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Long> topUp = () -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return wallet.topUp(user, new BigDecimal("100"), "virtual", requestId).getId();
+            };
+            var first = pool.submit(topUp);
+            var second = pool.submit(topUp);
+            assertThat(first.get(15, TimeUnit.SECONDS)).isEqualTo(second.get(15, TimeUnit.SECONDS));
+        }
+        assertThat(wallet.availableOf(user)).isEqualByComparingTo("100");
+        assertThatThrownBy(() -> wallet.topUp(user, new BigDecimal("101"), "virtual", requestId))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     private java.util.concurrent.Callable<Boolean> holdRace(CyclicBarrier barrier,

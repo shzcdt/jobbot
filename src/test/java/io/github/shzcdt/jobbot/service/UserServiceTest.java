@@ -24,14 +24,13 @@ class UserServiceTest {
     @Test
     void createsNewUserWhenAbsent() {
         UserService service = new UserService(users);
-        when(users.findByTelegramId(1L)).thenReturn(Optional.empty());
-        when(users.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(users.findByTelegramId(1L)).thenReturn(Optional.empty(), Optional.of(new UserEntity(1L, "ivan")));
 
         UserEntity user = service.getOrCreate(1L, "ivan");
 
         assertThat(user.getTelegramId()).isEqualTo(1L);
         assertThat(user.getUsername()).isEqualTo("ivan");
-        verify(users).save(any());
+        verify(users).registerIfAbsent(1L, "ivan");
     }
 
     @Test

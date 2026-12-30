@@ -28,12 +28,21 @@ public class UserService {
                     }
                     return existing;
                 })
-                .orElseGet(() -> users.save(new UserEntity(telegramId, username)));
+                .orElseGet(() -> {
+                    users.registerIfAbsent(telegramId, username);
+                    return users.findByTelegramId(telegramId).orElseThrow();
+                });
     }
 
     @Transactional
     public void setRole(Long telegramId, String username, UserRole role) {
+        if (role == null || role == UserRole.ADMIN) {
+            throw new OrderAccessException("Роль недоступна для самостоятельного выбора");
+        }
         UserEntity user = getOrCreate(telegramId, username);
+        if (user.isBlocked()) {
+            throw new OrderAccessException("Пользователь заблокирован");
+        }
         user.setCurrentRole(role);
     }
 }

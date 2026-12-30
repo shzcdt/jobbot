@@ -16,7 +16,7 @@ import io.github.shzcdt.jobbot.bot.handler.callback.OrderDialogCallbackHandler;
 import io.github.shzcdt.jobbot.bot.handler.callback.RoleCallbackHandler;
 import io.github.shzcdt.jobbot.bot.state.DialogState;
 import io.github.shzcdt.jobbot.bot.state.DialogStateCache;
-import io.github.shzcdt.jobbot.domain.OrderEntity;
+import io.github.shzcdt.jobbot.bot.state.LocalDialogStateCache;
 import io.github.shzcdt.jobbot.domain.UserEntity;
 import io.github.shzcdt.jobbot.service.OrderLifecycleService;
 import io.github.shzcdt.jobbot.service.OrderQueryService;
@@ -29,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.telegram.telegrambots.meta.api.objects.Update;
 
 /**
  * End-to-end smoke бот-слоя: фейковые Update → фасад → FSM/колбэки → сервисы (моки) → мок-сендер.
@@ -63,7 +62,7 @@ class TelegramFacadeE2ETest {
 
     @BeforeEach
     void setUp() {
-        cache = new DialogStateCache();
+        cache = new LocalDialogStateCache(java.time.Duration.ofMinutes(30));
         facade = new TelegramFacade(
                 new TelegramUpdateMapper(),
                 List.of(
@@ -84,14 +83,6 @@ class TelegramFacadeE2ETest {
     @Test
     void fullOrderDialogEndToEnd() {
         when(userService.getOrCreate(1L, "ivan")).thenReturn(new UserEntity(1L, "ivan"));
-        when(orderService.createDraft(any(UserEntity.class), eq("Лаба по физике"),
-                eq("Оформить отчёт по механике"), eq(new BigDecimal("500.5"))))
-                .thenAnswer(invocation -> new OrderEntity(
-                        invocation.getArgument(1), invocation.getArgument(2),
-                        invocation.getArgument(3), invocation.getArgument(0)));
-        when(lifecycleService.publish(any(OrderEntity.class), any(UserEntity.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
         facade.consume(List.of(TestUpdates.textUpdate(1, 1L, "/start")));
         facade.consume(List.of(TestUpdates.callbackUpdate(2, 1L, "order:new")));
         facade.consume(List.of(TestUpdates.textUpdate(3, 1L, "Лаба по физике")));
@@ -101,11 +92,12 @@ class TelegramFacadeE2ETest {
         verify(port).send(argThat(message ->
                 message.text().contains("500.5") && !message.buttons().isEmpty()));
 
-        facade.consume(List.of(TestUpdates.callbackUpdate(6, 1L, "order:confirm")));
+        var flowId = cache.snapshot(1L).flowId();
+        facade.consume(List.of(TestUpdates.callbackUpdate(6, 1L, "order:confirm:" + flowId)));
 
-        verify(orderService).createDraft(any(UserEntity.class), eq("Лаба по физике"),
-                eq("Оформить отчёт по механике"), argThat(p -> p.compareTo(new BigDecimal("500.50")) == 0));
-        verify(lifecycleService).publish(any(OrderEntity.class), any(UserEntity.class));
+        verify(orderService).createAndPublish(any(UserEntity.class), eq("Лаба по физике"),
+                eq("Оформить отчёт по механике"), argThat(p -> p.compareTo(new BigDecimal("500.50")) == 0),
+                eq(flowId));
         verify(port).send(argThat(message -> message.text().contains("опубликовано")));
         assertThat(cache.stateOf(1L)).isEqualTo(DialogState.MAIN_MENU);
     }

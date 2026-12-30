@@ -3,7 +3,6 @@ package io.github.shzcdt.jobbot.wallet;
 import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.domain.UserEntity;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -184,12 +183,8 @@ public class WalletService {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("Сумма должна быть положительной");
         }
-        try {
-            if (amount.setScale(4, RoundingMode.UNNECESSARY).precision() > 19) {
-                throw new IllegalArgumentException("Сумма превышает допустимый диапазон");
-            }
-        } catch (ArithmeticException e) {
-            throw new IllegalArgumentException("Допустимо не более четырёх знаков после запятой", e);
+        if (amount.stripTrailingZeros().scale() > 4 || amount.precision() - (long) amount.scale() > 15) {
+            throw new IllegalArgumentException("Сумма должна помещаться в NUMERIC(19,4)");
         }
     }
 

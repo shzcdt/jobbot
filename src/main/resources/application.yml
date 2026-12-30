@@ -5,6 +5,12 @@ spring:
     scheduling:
       pool:
         size: 2
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 500ms
+      timeout: 500ms
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -45,12 +51,18 @@ bot:
 
 
 jobbot:
+  dialog:
+    redis-enabled: ${JOBBOT_REDIS_ENABLED:false}
+    ttl: ${JOBBOT_DIALOG_TTL:PT30M}
   events:
     kafka-enabled: ${JOBBOT_KAFKA_ENABLED:false}
     relay-enabled: ${JOBBOT_OUTBOX_RELAY_ENABLED:true}
     consumer-enabled: ${JOBBOT_NOTIFICATIONS_ENABLED:false}
 
 management:
+  health:
+    redis:
+      enabled: ${JOBBOT_REDIS_ENABLED:false}
   endpoints:
     web:
       exposure:

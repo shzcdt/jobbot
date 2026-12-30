@@ -5,6 +5,7 @@ import io.github.shzcdt.jobbot.bot.handler.CallbackHandler;
 import io.github.shzcdt.jobbot.bot.handler.InputHandler;
 import io.github.shzcdt.jobbot.bot.state.DialogState;
 import io.github.shzcdt.jobbot.bot.state.DialogStateCache;
+import io.github.shzcdt.jobbot.bot.state.DialogStateException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,13 +75,19 @@ public class TelegramFacade implements LongPollingUpdateConsumer {
             } else {
                 routeText(update);
             }
+        } catch (DialogStateException e) {
+            sendFallback(update, e.getMessage());
         } catch (Exception e) {
             log.error("Failed to handle update #{}", update.updateId(), e);
-            try {
-                port.send(OutgoingMessage.of(update.chatId(), "⚠️ Что-то сломалось. Попробуй ещё раз или напиши /start"));
-            } catch (RuntimeException transportFailure) {
-                log.warn("Failed to send fallback for update #{}", update.updateId());
-            }
+            sendFallback(update, "⚠️ Что-то сломалось. Попробуй ещё раз или напиши /start");
+        }
+    }
+
+    private void sendFallback(BotUpdate update, String text) {
+        try {
+            port.send(OutgoingMessage.of(update.chatId(), text));
+        } catch (RuntimeException transportFailure) {
+            log.warn("Failed to send fallback for update #{}", update.updateId());
         }
     }
 
@@ -98,7 +105,6 @@ public class TelegramFacade implements LongPollingUpdateConsumer {
         String text = update.text() == null ? "" : update.text().trim();
         if (text.equalsIgnoreCase("/start")) {
             cache.clearDialog(update.telegramUserId());
-            cache.setState(update.telegramUserId(), DialogState.MAIN_MENU);
         }
         InputHandler handler = stateHandlers.get(cache.stateOf(update.telegramUserId()));
         if (handler == null) {

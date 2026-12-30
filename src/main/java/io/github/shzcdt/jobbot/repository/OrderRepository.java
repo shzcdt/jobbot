@@ -4,10 +4,13 @@ import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.domain.OrderStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import java.util.UUID;
+import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -28,6 +31,16 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
             ORDER BY o.autoApproveAt, o.id
             """)
     List<Long> findAutoApprovable(@Param("now") java.time.Instant now, Pageable page);
+
+    Optional<OrderEntity> findByCustomerIdAndRequestId(Long customerId, UUID requestId);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO orders (customer_id, request_id, title, description, price)
+            VALUES (:customerId, :requestId, :title, :description, :price)
+            ON CONFLICT (customer_id, request_id) DO NOTHING
+            """, nativeQuery = true)
+    void insertDraft(Long customerId, UUID requestId, String title, String description, BigDecimal price);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM OrderEntity o WHERE o.id = :id")

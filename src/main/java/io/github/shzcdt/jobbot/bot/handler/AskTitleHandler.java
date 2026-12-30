@@ -4,7 +4,6 @@ import io.github.shzcdt.jobbot.bot.OutgoingMessage;
 import io.github.shzcdt.jobbot.bot.dto.BotUpdate;
 import io.github.shzcdt.jobbot.bot.state.DialogState;
 import io.github.shzcdt.jobbot.bot.state.DialogStateCache;
-import io.github.shzcdt.jobbot.bot.state.OrderDraft;
 import org.springframework.stereotype.Component;
 
 /**
@@ -34,10 +33,8 @@ public class AskTitleHandler implements InputHandler {
             return OutgoingMessage.of(update.chatId(),
                     "Название должно быть от %d до %d символов. Попробуй ещё раз:".formatted(MIN_LENGTH, MAX_LENGTH));
         }
-        OrderDraft draft = cache.draftOf(update.telegramUserId());
-        cache.setDraft(update.telegramUserId(),
-                draft == null ? new OrderDraft(title, null, null) : draft.withTitle(title));
-        cache.setState(update.telegramUserId(), DialogState.ORDER_ASK_DESCRIPTION);
+        var current = cache.require(update.telegramUserId(), state());
+        cache.advance(update.telegramUserId(), current, DialogState.ORDER_ASK_DESCRIPTION, current.draft().withTitle(title));
         return OutgoingMessage.of(update.chatId(), "Название записал ✅\nТеперь опиши задание (10–4000 символов):");
     }
 }

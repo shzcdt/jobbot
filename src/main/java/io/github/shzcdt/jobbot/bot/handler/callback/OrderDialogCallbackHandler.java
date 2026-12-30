@@ -6,18 +6,20 @@ import io.github.shzcdt.jobbot.bot.dto.BotUpdate;
 import io.github.shzcdt.jobbot.bot.handler.CallbackHandler;
 import io.github.shzcdt.jobbot.bot.state.DialogState;
 import io.github.shzcdt.jobbot.bot.state.DialogStateCache;
-import io.github.shzcdt.jobbot.bot.state.OrderDraft;
-import io.github.shzcdt.jobbot.domain.OrderEntity;
+import io.github.shzcdt.jobbot.bot.state.DialogStateException;
+import io.github.shzcdt.jobbot.domain.OrderStatus;
 import io.github.shzcdt.jobbot.domain.UserEntity;
 import io.github.shzcdt.jobbot.service.OrderLifecycleService;
 import io.github.shzcdt.jobbot.service.OrderService;
 import io.github.shzcdt.jobbot.service.UserService;
+import io.github.shzcdt.jobbot.wallet.InsufficientFundsException;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
  * Все callback-действия по заказам, префикс "order":
- * - диалог создания: order:new, order:confirm, order:cancel (2 сегмента)
+ * - диалог создания: order:new, order:confirm:{uuid}, order:discard:{uuid}
  * - действия сделки: order:take:{id}, order:start:{id}, order:deliver:{id},
  *   order:approve:{id}, order:cancel:{id} (3 сегмента)
  *
@@ -52,12 +54,18 @@ public class OrderDialogCallbackHandler implements CallbackHandler {
             if (parts.length == 2) {
                 return switch (parts[1]) {
                     case "new" -> startDialog(update);
-                    case "confirm" -> confirm(update);
+                    case "confirm" -> throw DialogStateException.changed();
                     case "cancel" -> cancelDialog(update);
                     default -> unknown(update);
                 };
             }
             if (parts.length == 3) {
+                if ("confirm".equals(parts[1])) {
+                    return confirm(update, UUID.fromString(parts[2]));
+                }
+                if ("discard".equals(parts[1])) {
+                    return discard(update, UUID.fromString(parts[2]));
+                }
                 long orderId = Long.parseLong(parts[2]);
                 UserEntity user = userService.getOrCreate(update.telegramUserId(), update.username());
                 return switch (parts[1]) {
@@ -70,32 +78,41 @@ public class OrderDialogCallbackHandler implements CallbackHandler {
                 };
             }
             return unknown(update);
-        } catch (NumberFormatException e) {
+        } catch (IllegalArgumentException e) {
             return unknown(update);
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException | InsufficientFundsException e) {
             return OutgoingMessage.of(update.chatId(), "🚫 " + e.getMessage());
         }
     }
 
     private OutgoingMessage startDialog(BotUpdate update) {
-        cache.clearDialog(update.telegramUserId());
-        cache.setState(update.telegramUserId(), DialogState.ORDER_ASK_TITLE);
-        cache.setDraft(update.telegramUserId(), new OrderDraft(null, null, null));
+        cache.begin(update.telegramUserId());
         return OutgoingMessage.of(update.chatId(), "📝 Новое задание.\nНазвание (5–255 символов):");
     }
 
-    private OutgoingMessage confirm(BotUpdate update) {
-        OrderDraft draft = cache.draftOf(update.telegramUserId());
-        if (draft == null || draft.title() == null || draft.description() == null || draft.price() == null) {
-            return OutgoingMessage.of(update.chatId(), "Черновик пуст — начни заново через «Разместить задание».");
-        }
+    private OutgoingMessage confirm(BotUpdate update, UUID flowId) {
+        var dialog = cache.snapshot(update.telegramUserId());
         UserEntity user = userService.getOrCreate(update.telegramUserId(), update.username());
-        OrderEntity order = orderService.createDraft(user, draft.title(), draft.description(), draft.price());
-        lifecycleService.publish(order, user);
-        cache.clearDialog(update.telegramUserId());
+        if (dialog == null || dialog.state() != DialogState.ORDER_CONFIRM || !flowId.equals(dialog.flowId())) {
+            if (orderService.findCreatedBy(user, flowId).filter(order -> order.getStatus() != OrderStatus.DRAFT).isEmpty()) {
+                throw DialogStateException.changed();
+            }
+        } else {
+            var draft = dialog.draft();
+            orderService.createAndPublish(user, draft.title(), draft.description(), draft.price(), flowId);
+            cache.compareAndSet(update.telegramUserId(), dialog, null);
+        }
         return OutgoingMessage.withButtons(update.chatId(),
                 "✅ Задание опубликовано! Исполнители увидят его в ленте.\n⏳ 24 часа на отклики.",
                 List.of(List.of(new InlineButton("📚 Мои заказы", "menu:myorders"))));
+    }
+
+    private OutgoingMessage discard(BotUpdate update, UUID flowId) {
+        var dialog = cache.require(update.telegramUserId(), DialogState.ORDER_CONFIRM);
+        if (!flowId.equals(dialog.flowId()) || !cache.compareAndSet(update.telegramUserId(), dialog, null)) {
+            throw DialogStateException.changed();
+        }
+        return OutgoingMessage.of(update.chatId(), "❌ Отменено. Основное меню — по команде /start");
     }
 
     private OutgoingMessage cancelDialog(BotUpdate update) {
@@ -126,7 +143,7 @@ public class OrderDialogCallbackHandler implements CallbackHandler {
     private OutgoingMessage approved(BotUpdate update, long orderId, UserEntity customer) {
         lifecycleService.approve(orderId, customer);
         return OutgoingMessage.of(update.chatId(),
-                "✅ Работа по заказу #%d принята! Оплата исполнителя — в фазе 4 (эскроу).".formatted(orderId));
+                "✅ Работа по заказу #%d принята! Виртуальная выплата зачислена исполнителю.".formatted(orderId));
     }
 
     private OutgoingMessage cancelled(BotUpdate update, long orderId, UserEntity actor) {

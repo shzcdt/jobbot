@@ -20,6 +20,8 @@ import org.springframework.stereotype.Component;
  * (блокировка в таблице shedlock, миграция V6).
  */
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+        name = "jobbot.orders.timeout-enabled", havingValue = "true", matchIfMissing = true)
 public class OrderTimeoutJob {
 
     private static final Logger log = LoggerFactory.getLogger(OrderTimeoutJob.class);

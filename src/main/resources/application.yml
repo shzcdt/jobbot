@@ -1,6 +1,28 @@
 spring:
   application:
     name: jobbot
+  task:
+    scheduling:
+      pool:
+        size: 2
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 2000
+        request.timeout.ms: 2000
+        delivery.timeout.ms: 5000
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/jobbot}
     username: ${DATABASE_USER:jobbot}
@@ -20,3 +42,20 @@ bot:
   # Токен НИКОГДА не хранится в коде/репозитории — только env/.env
   token: ${BOT_TOKEN:}
   username: ${BOT_USERNAME:jobbot_dev_bot}
+
+
+jobbot:
+  events:
+    kafka-enabled: ${JOBBOT_KAFKA_ENABLED:false}
+    relay-enabled: ${JOBBOT_OUTBOX_RELAY_ENABLED:true}
+    consumer-enabled: ${JOBBOT_NOTIFICATIONS_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

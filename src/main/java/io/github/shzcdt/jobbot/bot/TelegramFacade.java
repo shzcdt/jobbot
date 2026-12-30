@@ -4,7 +4,6 @@ import io.github.shzcdt.jobbot.bot.dto.BotUpdate;
 import io.github.shzcdt.jobbot.bot.handler.CallbackHandler;
 import io.github.shzcdt.jobbot.bot.handler.InputHandler;
 import io.github.shzcdt.jobbot.bot.state.DialogState;
-import io.github.shzcdt.jobbot.bot.state.DialogState;
 import io.github.shzcdt.jobbot.bot.state.DialogStateCache;
 import java.util.HashMap;
 import java.util.List;
@@ -77,7 +76,11 @@ public class TelegramFacade implements LongPollingUpdateConsumer {
             }
         } catch (Exception e) {
             log.error("Failed to handle update #{}", update.updateId(), e);
-            port.send(OutgoingMessage.of(update.chatId(), "⚠️ Что-то сломалось. Попробуй ещё раз или напиши /start"));
+            try {
+                port.send(OutgoingMessage.of(update.chatId(), "⚠️ Что-то сломалось. Попробуй ещё раз или напиши /start"));
+            } catch (RuntimeException transportFailure) {
+                log.warn("Failed to send fallback for update #{}", update.updateId());
+            }
         }
     }
 

@@ -36,6 +36,9 @@ public class RoleCallbackHandler implements CallbackHandler {
         } catch (IllegalArgumentException e) {
             return OutgoingMessage.of(update.chatId(), "🤔 Неизвестная роль");
         }
+        if (role == UserRole.ADMIN || !"switch".equals(parts[1])) {
+            return OutgoingMessage.of(update.chatId(), "🤔 Неизвестная роль");
+        }
         userService.setRole(update.telegramUserId(), update.username(), role);
         String hint = role == UserRole.EXECUTOR
                 ? "теперь ты можешь откликаться на задания"

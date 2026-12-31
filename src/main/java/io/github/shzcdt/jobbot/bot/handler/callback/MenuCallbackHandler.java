@@ -13,6 +13,7 @@ import io.github.shzcdt.jobbot.wallet.WalletService;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Component;
 public class MenuCallbackHandler implements CallbackHandler {
 
     private static final int LIMIT = 5;
+    private static final PageRequest FIRST_PAGE = PageRequest.of(0, LIMIT);
 
     private final OrderQueryService orderQueryService;
     private final UserService userService;
@@ -70,13 +72,13 @@ public class MenuCallbackHandler implements CallbackHandler {
     }
 
     private OutgoingMessage availableOrders(BotUpdate update) {
-        List<OrderEntity> available = orderQueryService.availableForExecutor(update.telegramUserId());
+        List<OrderEntity> available = orderQueryService.availableForExecutor(userId(update), FIRST_PAGE).getContent();
         if (available.isEmpty()) {
             return OutgoingMessage.of(update.chatId(), "📭 Доступных заказов пока нет. Загляни позже.");
         }
         List<List<InlineButton>> buttons = new ArrayList<>();
         StringBuilder text = new StringBuilder("🛠 Доступные заказы (до %d шт.):\n\n".formatted(LIMIT));
-        available.stream().limit(LIMIT).forEach(order -> {
+        available.forEach(order -> {
             text.append("#%d  %s — %s ₽\n".formatted(order.getId(), order.getTitle(), order.getPrice().toPlainString()));
             buttons.add(List.of(new InlineButton("Взять #%d".formatted(order.getId()), "order:take:%d".formatted(order.getId()))));
         });
@@ -84,13 +86,13 @@ public class MenuCallbackHandler implements CallbackHandler {
     }
 
     private OutgoingMessage myOrders(BotUpdate update) {
-        List<OrderEntity> orders = orderQueryService.ordersOfCustomer(update.telegramUserId());
+        List<OrderEntity> orders = orderQueryService.ordersOfCustomer(userId(update), FIRST_PAGE).getContent();
         if (orders.isEmpty()) {
             return OutgoingMessage.of(update.chatId(), "📭 Ты ещё не размещал заказов. «➕ Разместить задание» в меню.");
         }
         List<List<InlineButton>> buttons = new ArrayList<>();
         StringBuilder text = new StringBuilder("📋 Твои заказы:\n\n");
-        orders.stream().limit(LIMIT).forEach(order -> {
+        orders.forEach(order -> {
             text.append("#%d [%s] %s — %s ₽\n".formatted(
                     order.getId(), ruStatus(order.getStatus()), order.getTitle(), order.getPrice().toPlainString()));
             List<InlineButton> row = new ArrayList<>();
@@ -111,13 +113,13 @@ public class MenuCallbackHandler implements CallbackHandler {
     }
 
     private OutgoingMessage myJobs(BotUpdate update) {
-        List<OrderEntity> jobs = orderQueryService.jobsOfExecutor(update.telegramUserId());
+        List<OrderEntity> jobs = orderQueryService.jobsOfExecutor(userId(update), FIRST_PAGE).getContent();
         if (jobs.isEmpty()) {
             return OutgoingMessage.of(update.chatId(), "📭 У тебя ещё нет заказов в работе. Загляни в «🛠 Найти заказ».");
         }
         List<List<InlineButton>> buttons = new ArrayList<>();
         StringBuilder text = new StringBuilder("🧰 Твои работы:\n\n");
-        jobs.stream().limit(LIMIT).forEach(order -> {
+        jobs.forEach(order -> {
             text.append("#%d [%s] %s — %s ₽\n".formatted(
                     order.getId(), ruStatus(order.getStatus()), order.getTitle(), order.getPrice().toPlainString()));
             List<InlineButton> row = new ArrayList<>();
@@ -132,6 +134,10 @@ public class MenuCallbackHandler implements CallbackHandler {
             }
         });
         return OutgoingMessage.withButtons(update.chatId(), text.toString().trim(), buttons);
+    }
+
+    private Long userId(BotUpdate update) {
+        return userService.getOrCreate(update.telegramUserId(), update.username()).getId();
     }
 
     private String ruStatus(io.github.shzcdt.jobbot.domain.OrderStatus status) {

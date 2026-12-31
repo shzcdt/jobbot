@@ -46,7 +46,7 @@ class ReviewServiceTest {
 
     @Test
     void customerRatesExecutor() {
-        when(orders.findById(5L)).thenReturn(Optional.of(completed));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(completed));
         when(reviews.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         ReviewEntity saved = service.submit(5L, customer, 5, null);
@@ -56,7 +56,7 @@ class ReviewServiceTest {
 
     @Test
     void executorRatesCustomerToo() {
-        when(orders.findById(5L)).thenReturn(Optional.of(completed));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(completed));
         when(reviews.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThat(service.submit(5L, executor, 4, null)).isNotNull();
@@ -66,7 +66,7 @@ class ReviewServiceTest {
     void rejectsNonCompletedOrder() {
         OrderEntity published = new OrderEntity("Лаба", "Описание", new BigDecimal("500"), customer);
         published.setStatus(OrderStatus.PUBLISHED);
-        when(orders.findById(5L)).thenReturn(Optional.of(published));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(published));
 
         assertThatThrownBy(() -> service.submit(5L, customer, 5, null))
                 .isInstanceOf(IllegalStateException.class)
@@ -76,7 +76,7 @@ class ReviewServiceTest {
     @Test
     void rejectsOutsiderAuthor() {
         UserEntity outsider = new UserEntity(999L, "outsider");
-        when(orders.findById(5L)).thenReturn(Optional.of(completed));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(completed));
 
         assertThatThrownBy(() -> service.submit(5L, outsider, 5, null))
                 .isInstanceOf(IllegalStateException.class)
@@ -93,7 +93,7 @@ class ReviewServiceTest {
 
     @Test
     void duplicateReviewMapsToFriendlyException() {
-        when(orders.findById(5L)).thenReturn(Optional.of(completed));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(completed));
         when(reviews.save(any())).thenThrow(new DataIntegrityViolationException("uq_review_order_author"));
 
         assertThatThrownBy(() -> service.submit(5L, customer, 5, null))

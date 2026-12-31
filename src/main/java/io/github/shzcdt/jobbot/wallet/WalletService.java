@@ -1,5 +1,6 @@
 package io.github.shzcdt.jobbot.wallet;
 
+import io.github.shzcdt.jobbot.domain.BusinessConflictException;
 import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.domain.UserEntity;
 import java.math.BigDecimal;
@@ -37,13 +38,29 @@ public class WalletService {
         this.postings = postings;
     }
 
-    /** Пополнение (виртуальное): CASH_BOOK −X → пользователь +X. Ключ — UUID. */
+    /** Совместимый вызов для разового виртуального пополнения. */
     @Transactional
     public JournalEntryEntity topUp(UserEntity user, BigDecimal amount, String description) {
+        return topUp(user, amount, description, UUID.randomUUID());
+    }
+
+    /** Клиент повторяет запрос с тем же ключом в пределах кошелька пользователя. */
+    @Transactional
+    public JournalEntryEntity topUp(UserEntity user, BigDecimal amount, String description, UUID requestId) {
         requirePositive(amount);
-        String key = "topup:" + UUID.randomUUID();
-        AccountEntity cashBook = lockSystemAccount(AccountKind.CASH_BOOK);
-        AccountEntity userAccount = lockOrCreateUserAccount(user);
+        String key = "topup:" + user.getId() + ":" + java.util.Objects.requireNonNull(requestId);
+        AccountEntity cashBook = systemAccount(AccountKind.CASH_BOOK);
+        AccountEntity userAccount = userAccount(user);
+        lockAccounts(cashBook, userAccount);
+        Optional<JournalEntryEntity> previous = entries.findByIdempotencyKey(key);
+        if (previous.isPresent()) {
+            BigDecimal posted = postings.amountFor(previous.get().getId(), userAccount.getId());
+            if (posted.compareTo(amount) != 0
+                    || !java.util.Objects.equals(previous.get().getDescription(), description)) {
+                throw new BusinessConflictException("Ключ пополнения уже использован для другого запроса");
+            }
+            return previous.get();
+        }
         return insertEntry(key, null, JournalEntryStatus.COMMITTED, description,
                 List.of(new Pair(cashBook, amount.negate()), new Pair(userAccount, amount)));
     }
@@ -57,12 +74,13 @@ public class WalletService {
     public JournalEntryEntity holdForOrder(OrderEntity order, UserEntity customer, BigDecimal price) {
         requirePositive(price);
         String key = holdKey(order.getId());
+        AccountEntity customerAccount = userAccount(customer);
+        AccountEntity escrow = systemAccount(AccountKind.ESCROW);
+        lockAccounts(customerAccount, escrow);
         Optional<JournalEntryEntity> existing = entries.findByIdempotencyKey(key);
         if (existing.isPresent()) {
             return existing.get(); // повторный publish того же заказа — уже захолджено
         }
-        AccountEntity customerAccount = lockOrCreateUserAccount(customer);
-        AccountEntity escrow = lockSystemAccount(AccountKind.ESCROW);
 
         BigDecimal available = entries.availableBalance(customerAccount.getId());
         if (available.compareTo(price) < 0) {
@@ -82,14 +100,15 @@ public class WalletService {
     @Transactional
     public void commitOrder(OrderEntity order, UserEntity executor, BigDecimal price) {
         String key = commitKey(order.getId());
+        requirePositive(price);
+        AccountEntity escrow = systemAccount(AccountKind.ESCROW);
+        AccountEntity executorAccount = userAccount(executor);
+        lockAccounts(escrow, executorAccount);
         if (entries.findByIdempotencyKey(key).isPresent()) {
             return; // повторный approve — деньги уже переведены
         }
         JournalEntryEntity hold = entries.findByIdempotencyKey(holdKey(order.getId()))
                 .orElseThrow(() -> new IllegalStateException("Нет эскроу-брони у заказа #" + order.getId()));
-
-        AccountEntity escrow = lockSystemAccount(AccountKind.ESCROW);
-        AccountEntity executorAccount = lockOrCreateUserAccount(executor);
 
         if (entries.flipStatus(hold.getId(), JournalEntryStatus.COMMITTED) == 0) {
             throw new IllegalStateException("Эскроу-бронь заказа #%s уже финализирована".formatted(order.getId()));
@@ -105,13 +124,14 @@ public class WalletService {
      */
     @Transactional
     public void voidOrder(Long orderId) {
+        lockAccounts(systemAccount(AccountKind.ESCROW));
         Optional<JournalEntryEntity> hold = entries.findByIdempotencyKey(holdKey(orderId));
         if (hold.isEmpty()) {
             return; // брони не было (отмена до publish)
         }
         JournalEntryEntity entry = hold.get();
         if (entry.getStatus() != JournalEntryStatus.PENDING) {
-            return; // уже COMMITTED (approve) или VOIDED — деньгами не двигаем
+            return;
         }
         entries.flipStatus(entry.getId(), JournalEntryStatus.VOIDED);
     }
@@ -126,34 +146,27 @@ public class WalletService {
 
     // ---------- инфраструктура ----------
 
-    private AccountEntity lockSystemAccount(AccountKind kind) {
+    private AccountEntity systemAccount(AccountKind kind) {
         return accounts.findByKind(kind)
-                .map(AccountEntity::getId)
-                .flatMap(accounts::findByIdForUpdate)
-                .orElseThrow(() -> new IllegalStateException("Системный аккаунт %s не найден — накатана ли V4?".formatted(kind)));
+                .orElseThrow(() -> new IllegalStateException("Системный аккаунт отсутствует: " + kind));
     }
 
-    private AccountEntity lockOrCreateUserAccount(UserEntity user) {
-        AccountEntity account = accounts.findByOwnerId(user.getId()).orElse(null);
-        if (account == null) {
-            // ленивое создание в той же транзакции (ADR-0004 п.2)
-            AccountEntity created = accounts.save(new AccountEntity(user, AccountKind.USER));
-            // уникальный индекс защитит от параллельного создания
-            accounts.flush();
-            return created;
-        }
-        return accounts.findByIdForUpdate(account.getId()).orElseThrow();
+    private AccountEntity userAccount(UserEntity user) {
+        return accounts.findByOwnerId(user.getId()).orElseGet(() -> {
+            accounts.ensureUserAccount(user.getId());
+            return accounts.findByOwnerId(user.getId()).orElseThrow();
+        });
+    }
+
+    private void lockAccounts(AccountEntity... participants) {
+        List.of(participants).stream()
+                .map(AccountEntity::getId)
+                .sorted(Comparator.naturalOrder())
+                .forEach(id -> accounts.findByIdForUpdate(id).orElseThrow());
     }
 
     private JournalEntryEntity insertEntry(String key, OrderEntity order, JournalEntryStatus status,
                                            String description, List<Pair> pairs) {
-        // deadlock-профилактика: блокируем аккаунты по возрастанию id (ADR-0004 п.5)
-        List<AccountEntity> locked = pairs.stream()
-                .map(Pair::account)
-                .sorted(Comparator.comparing(AccountEntity::getId))
-                .map(a -> accounts.findByIdForUpdate(a.getId()).orElseThrow())
-                .toList();
-
         // fail-fast: сумма проводок = 0 (дублирует deferred-триггер V4)
         BigDecimal sum = pairs.stream().map(Pair::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (sum.signum() != 0) {
@@ -170,6 +183,9 @@ public class WalletService {
     private void requirePositive(BigDecimal amount) {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("Сумма должна быть положительной");
+        }
+        if (amount.stripTrailingZeros().scale() > 4 || amount.precision() - (long) amount.scale() > 15) {
+            throw new IllegalArgumentException("Сумма должна помещаться в NUMERIC(19,4)");
         }
     }
 

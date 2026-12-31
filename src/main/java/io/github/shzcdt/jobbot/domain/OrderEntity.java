@@ -17,11 +17,12 @@ import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "orders", indexes = {
         @Index(name = "idx_orders_status", columnList = "status"),
-        @Index(name = "idx_orders_customer", columnList = "customer_id")
+        @Index(name = "idx_orders_customer_recent", columnList = "customer_id, created_at DESC, id DESC")
 })
 public class OrderEntity {
 
@@ -58,6 +59,9 @@ public class OrderEntity {
     /** Авто-approve сданной работы (14 дней после DELIVERED, как у Upwork; фаза 6). */
     @Column(name = "auto_approve_at")
     private Instant autoApproveAt;
+
+    @Column(name = "request_id", updatable = false)
+    private UUID requestId;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

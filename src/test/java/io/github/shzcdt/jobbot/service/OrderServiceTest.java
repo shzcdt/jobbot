@@ -26,7 +26,7 @@ class OrderServiceTest {
 
     @Test
     void rejectsZeroNullAndNegativePrice() {
-        OrderService service = new OrderService(orders);
+        OrderService service = new OrderService(orders, null);
 
         assertThatThrownBy(() -> service.createDraft(customer, "t", "d", null))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -39,7 +39,7 @@ class OrderServiceTest {
 
     @Test
     void savesDraftWithDRAFTStatusAndCustomer() {
-        OrderService service = new OrderService(orders);
+        OrderService service = new OrderService(orders, null);
         when(orders.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         OrderEntity saved = service.createDraft(customer, "Лаба", "Описание лабы", new BigDecimal("500"));

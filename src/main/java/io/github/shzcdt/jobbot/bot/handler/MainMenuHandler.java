@@ -43,6 +43,8 @@ public class MainMenuHandler implements InputHandler {
                 List.of(new InlineButton("📋 Я заказчик", "role:switch:CUSTOMER")),
                 List.of(new InlineButton("➕ Разместить задание", "order:new")),
                 List.of(new InlineButton("📚 Мои заказы", "menu:myorders")),
+                List.of(new InlineButton("🔍 Найти заказ", "menu:find"),
+                        new InlineButton("🧰 Мои работы", "menu:myjobs")),
                 List.of(new InlineButton("👤 Профиль", "menu:profile"))));
     }
 

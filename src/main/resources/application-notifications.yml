@@ -1,0 +1,16 @@
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+telegrambots:
+  enabled: false
+
+jobbot:
+  orders:
+    timeout-enabled: false
+  events:
+    kafka-enabled: true
+    relay-enabled: false
+    consumer-enabled: true

@@ -1,0 +1,232 @@
+{
+  "uid": "jobbot-overview",
+  "title": "JobBot",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "REST requests / sec",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "jobbot-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (rate(http_server_requests_seconds_count{component=\"marketplace\",uri=~\"/api/.*\"}[1m]))",
+          "legendFormat": "{{status}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "REST request p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "jobbot-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{component=\"marketplace\",uri=~\"/api/.*\"}[1m])))",
+          "legendFormat": "p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Outbox pending rows",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "jobbot-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "jobbot_outbox_pending",
+          "legendFormat": "pending",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Outbox publish and retry / sec",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "jobbot-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(jobbot_outbox_published_total[1m]))",
+          "legendFormat": "published",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(jobbot_outbox_retries_total[1m]))",
+          "legendFormat": "retried",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Notification delivery / sec",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "jobbot-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(jobbot_notifications_delivered_total[1m]))",
+          "legendFormat": "delivered",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(jobbot_notifications_duplicates_total[1m]))",
+          "legendFormat": "deduplicated",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Database pool connections",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "jobbot-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active",
+          "legendFormat": "{{component}} active",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "hikaricp_connections_pending",
+          "legendFormat": "{{component}} pending",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jobbot-prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

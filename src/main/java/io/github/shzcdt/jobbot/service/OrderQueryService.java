@@ -2,34 +2,37 @@ package io.github.shzcdt.jobbot.service;
 
 import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.repository.OrderRepository;
-import java.util.List;
+import java.time.Clock;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Запросы-витрины заказов для бот-меню (без Telegram-типов).
- */
 @Service
+@Transactional(readOnly = true)
 public class OrderQueryService {
 
     private final OrderRepository orders;
+    private final Clock clock;
 
-    public OrderQueryService(OrderRepository orders) {
+    public OrderQueryService(OrderRepository orders, Clock clock) {
         this.orders = orders;
+        this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
-    public List<OrderEntity> availableForExecutor(Long executorTelegramId) {
-        return orders.findAvailableForExecutor(executorTelegramId);
+    public OrderEntity visibleOrder(Long orderId, Long userId) {
+        return orders.findVisible(orderId, userId, clock.instant()).orElseThrow(OrderNotFoundException::new);
     }
 
-    @Transactional(readOnly = true)
-    public List<OrderEntity> ordersOfCustomer(Long customerId) {
-        return orders.findByCustomerIdOrderByCreatedAtDesc(customerId);
+    public Slice<OrderEntity> availableForExecutor(Long executorId, Pageable page) {
+        return orders.findAvailableForExecutor(executorId, clock.instant(), page);
     }
 
-    @Transactional(readOnly = true)
-    public List<OrderEntity> jobsOfExecutor(Long executorId) {
-        return orders.findByExecutorIdOrderByCreatedAtDesc(executorId);
+    public Slice<OrderEntity> ordersOfCustomer(Long customerId, Pageable page) {
+        return orders.findByCustomerIdOrderByCreatedAtDescIdDesc(customerId, page);
+    }
+
+    public Slice<OrderEntity> jobsOfExecutor(Long executorId, Pageable page) {
+        return orders.findByExecutorIdOrderByCreatedAtDescIdDesc(executorId, page);
     }
 }

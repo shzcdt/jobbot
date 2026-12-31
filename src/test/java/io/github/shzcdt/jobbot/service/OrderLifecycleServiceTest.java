@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.github.shzcdt.jobbot.domain.OrderEntity;
@@ -55,12 +56,16 @@ class OrderLifecycleServiceTest {
     }
 
     private OrderEntity draft() {
-        return new OrderEntity("Лаба по физике", "Оформить отчёт по механике", new BigDecimal("500"), customer);
+        OrderEntity order = new OrderEntity("Лаба по физике", "Оформить отчёт по механике",
+                new BigDecimal("500"), customer);
+        org.springframework.test.util.ReflectionTestUtils.setField(order, "id", 5L);
+        return order;
     }
 
     @Test
     void publishSetsDeadlineAndWritesHistory() {
         OrderEntity order = draft();
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(order));
         when(orders.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         OrderEntity published = service.publish(order, customer);
@@ -79,6 +84,7 @@ class OrderLifecycleServiceTest {
     @Test
     void publishWithoutFundsRollsBackTransition() {
         OrderEntity order = draft();
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(order));
         org.mockito.Mockito.doThrow(new io.github.shzcdt.jobbot.wallet.InsufficientFundsException("мало денег"))
                 .when(wallet).holdForOrder(order, customer, order.getPrice());
 
@@ -92,19 +98,23 @@ class OrderLifecycleServiceTest {
     void captureSuccessRecordsHistory() {
         OrderEntity published = draft();
         published.setStatus(OrderStatus.PUBLISHED);
-        when(orders.capture(5L, executor)).thenReturn(1);
-        when(orders.findById(5L)).thenReturn(Optional.of(published));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(published));
 
         OrderEntity captured = service.capture(5L, executor);
 
         assertThat(captured).isSameAs(published);
+        assertThat(captured.getStatus()).isEqualTo(OrderStatus.ASSIGNED);
+        assertThat(captured.getExecutor()).isSameAs(executor);
         verify(history).save(argThat(h ->
                 h != null && h.getToStatus() == OrderStatus.ASSIGNED && h.getActor() == executor));
     }
 
     @Test
     void captureLostRaceThrowsUserFriendlyError() {
-        when(orders.capture(5L, executor)).thenReturn(0);
+        OrderEntity assigned = draft();
+        assigned.setStatus(OrderStatus.ASSIGNED);
+        assigned.setExecutor(new UserEntity(300L, "winner"));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(assigned));
 
         assertThatThrownBy(() -> service.capture(5L, executor))
                 .isInstanceOf(IllegalStateException.class)
@@ -117,7 +127,7 @@ class OrderLifecycleServiceTest {
         OrderEntity order = draft();
         order.setStatus(OrderStatus.IN_WORK);
         order.setExecutor(executor);
-        when(orders.findById(5L)).thenReturn(Optional.of(order));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(order));
         when(orders.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         OrderEntity delivered = service.deliver(5L, executor);
@@ -131,7 +141,7 @@ class OrderLifecycleServiceTest {
         OrderEntity order = draft();
         order.setStatus(OrderStatus.DELIVERED);
         order.setExecutor(executor);
-        when(orders.findById(5L)).thenReturn(Optional.of(order));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(order));
         when(orders.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.approve(5L, customer);
@@ -148,7 +158,7 @@ class OrderLifecycleServiceTest {
     void approveByNonCustomerIsRejected() {
         OrderEntity order = draft();
         order.setStatus(OrderStatus.DELIVERED);
-        when(orders.findById(5L)).thenReturn(Optional.of(order));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> service.approve(5L, executor))
                 .isInstanceOf(IllegalStateException.class)
@@ -159,10 +169,34 @@ class OrderLifecycleServiceTest {
     void invalidTransitionIsRejected() {
         OrderEntity completed = draft();
         completed.setStatus(OrderStatus.COMPLETED);
-        when(orders.findById(5L)).thenReturn(Optional.of(completed));
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(completed));
 
         assertThatThrownBy(() -> service.cancel(5L, customer, "передумал"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Недопустимый переход");
+    }
+    @Test
+    void strangersCannotPublishCancelOrCaptureOwnOrder() {
+        OrderEntity order = draft();
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> service.publish(order, executor)).isInstanceOf(OrderAccessException.class);
+        assertThatThrownBy(() -> service.cancel(5L, executor, null)).isInstanceOf(OrderAccessException.class);
+        assertThatThrownBy(() -> service.capture(5L, customer)).isInstanceOf(OrderAccessException.class);
+        verifyNoInteractions(wallet, eventPublisher, history);
+    }
+
+    @Test
+    void captureAtDeadlineIsRejectedAndDuplicateCaptureHasNoEffects() {
+        OrderEntity order = draft();
+        order.setStatus(OrderStatus.PUBLISHED);
+        order.setAcceptDeadline(NOW);
+        when(orders.findForUpdate(5L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> service.capture(5L, executor)).hasMessageContaining("истёк");
+        order.setStatus(OrderStatus.ASSIGNED);
+        order.setExecutor(executor);
+        assertThat(service.capture(5L, executor)).isSameAs(order);
+        verifyNoInteractions(wallet, eventPublisher, history);
     }
 }

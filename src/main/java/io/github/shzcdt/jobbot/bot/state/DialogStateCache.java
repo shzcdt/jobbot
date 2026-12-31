@@ -1,38 +1,39 @@
 package io.github.shzcdt.jobbot.bot.state;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.stereotype.Component;
+import java.util.UUID;
 
-/**
- * Состояние диалога в памяти (architecture-map, раздел 3: in-memory v1).
- * Ограничение (осознанное): теряется при рестарте и не шарится между инстансами —
- * переезд в Redis/БД описан в docs/future-work.md.
- */
-@Component
-public class DialogStateCache {
+public interface DialogStateCache {
 
-    private final Map<Long, DialogState> states = new ConcurrentHashMap<>();
-    private final Map<Long, OrderDraft> orderDrafts = new ConcurrentHashMap<>();
+    DialogSnapshot snapshot(Long userId);
 
-    public DialogState stateOf(Long telegramUserId) {
-        return states.getOrDefault(telegramUserId, DialogState.MAIN_MENU);
+    void put(Long userId, DialogSnapshot snapshot);
+
+    boolean compareAndSet(Long userId, DialogSnapshot expected, DialogSnapshot replacement);
+
+    void clearDialog(Long userId);
+
+    default DialogState stateOf(Long userId) {
+        DialogSnapshot current = snapshot(userId);
+        return current == null ? DialogState.MAIN_MENU : current.state();
     }
 
-    public void setState(Long telegramUserId, DialogState state) {
-        states.put(telegramUserId, state);
+    default void begin(Long userId) {
+        put(userId, new DialogSnapshot(UUID.randomUUID(), UUID.randomUUID(),
+                DialogState.ORDER_ASK_TITLE, new OrderDraft(null, null, null)));
     }
 
-    public OrderDraft draftOf(Long telegramUserId) {
-        return orderDrafts.get(telegramUserId);
+    default DialogSnapshot require(Long userId, DialogState expectedState) {
+        DialogSnapshot current = snapshot(userId);
+        if (current == null || current.state() != expectedState) {
+            throw DialogStateException.changed();
+        }
+        return current;
     }
 
-    public void setDraft(Long telegramUserId, OrderDraft draft) {
-        orderDrafts.put(telegramUserId, draft);
-    }
-
-    public void clearDialog(Long telegramUserId) {
-        states.remove(telegramUserId);
-        orderDrafts.remove(telegramUserId);
+    default void advance(Long userId, DialogSnapshot current, DialogState state, OrderDraft draft) {
+        var next = new DialogSnapshot(current.flowId(), UUID.randomUUID(), state, draft);
+        if (!compareAndSet(userId, current, next)) {
+            throw DialogStateException.changed();
+        }
     }
 }

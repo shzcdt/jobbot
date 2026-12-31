@@ -1,5 +1,6 @@
 package io.github.shzcdt.jobbot.service;
 
+import io.github.shzcdt.jobbot.domain.BusinessConflictException;
 import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.domain.OrderStatus;
 import io.github.shzcdt.jobbot.domain.OrderStatusHistoryEntity;
@@ -49,7 +50,12 @@ public class OrderLifecycleService {
     /** DRAFT → PUBLISHED: эскроу-холд цены (та же транзакция) + 24ч на отклик. */
     @Transactional
     public OrderEntity publish(OrderEntity draft, UserEntity actor) {
-        OrderEntity order = lockedOrder(draft.getId());
+        return publish(draft.getId(), actor);
+    }
+
+    @Transactional
+    public OrderEntity publish(Long orderId, UserEntity actor) {
+        OrderEntity order = lockedOrder(orderId);
         requireActor(order.getCustomer(), actor);
         if (order.getStatus() == OrderStatus.PUBLISHED) {
             return order;
@@ -78,10 +84,10 @@ public class OrderLifecycleService {
             return order;
         }
         if (order.getStatus() != OrderStatus.PUBLISHED) {
-            throw new IllegalStateException("Кто-то успел раньше тебя ⏳");
+            throw new BusinessConflictException("Кто-то успел раньше тебя ⏳");
         }
         if (order.getAcceptDeadline() != null && !Instant.now(clock).isBefore(order.getAcceptDeadline())) {
-            throw new IllegalStateException("Срок захвата заказа истёк");
+            throw new BusinessConflictException("Срок захвата заказа истёк");
         }
         order.setExecutor(executor);
         order.setStatus(OrderStatus.ASSIGNED);
@@ -208,7 +214,7 @@ public class OrderLifecycleService {
     }
 
     private OrderEntity lockedOrder(Long id) {
-        return orders.findForUpdate(id).orElseThrow();
+        return orders.findForUpdate(id).orElseThrow(OrderNotFoundException::new);
     }
 
     private void requireActor(UserEntity expected, UserEntity actual) {

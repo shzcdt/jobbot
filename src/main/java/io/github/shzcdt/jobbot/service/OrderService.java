@@ -1,5 +1,6 @@
 package io.github.shzcdt.jobbot.service;
 
+import io.github.shzcdt.jobbot.domain.BusinessConflictException;
 import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.domain.OrderStatus;
 import io.github.shzcdt.jobbot.domain.UserEntity;
@@ -36,7 +37,7 @@ public class OrderService {
         OrderEntity order = orders.findByCustomerIdAndRequestId(customer.getId(), requestId).orElseThrow();
         if (!order.getTitle().equals(title) || !order.getDescription().equals(description)
                 || order.getPrice().compareTo(price) != 0) {
-            throw new IllegalStateException("Ключ создания заказа уже использован для другого запроса");
+            throw new BusinessConflictException("Ключ создания заказа уже использован для другого запроса");
         }
         return order;
     }

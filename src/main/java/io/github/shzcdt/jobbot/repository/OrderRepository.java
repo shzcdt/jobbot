@@ -8,6 +8,7 @@ import java.util.UUID;
 import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -16,9 +17,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
 
-    List<OrderEntity> findByCustomerIdOrderByCreatedAtDescIdDesc(Long customerId, Pageable page);
+    Slice<OrderEntity> findByCustomerIdOrderByCreatedAtDescIdDesc(Long customerId, Pageable page);
 
-    List<OrderEntity> findByExecutorIdOrderByCreatedAtDescIdDesc(Long executorId, Pageable page);
+    Slice<OrderEntity> findByExecutorIdOrderByCreatedAtDescIdDesc(Long executorId, Pageable page);
 
     @Query("""
             SELECT o.id FROM OrderEntity o WHERE o.status = 'PUBLISHED' AND o.acceptDeadline <= :now
@@ -42,6 +43,14 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
             """, nativeQuery = true)
     void insertDraft(Long customerId, UUID requestId, String title, String description, BigDecimal price);
 
+    @Query("""
+            SELECT o FROM OrderEntity o WHERE o.id = :id AND (
+                o.customer.id = :userId OR o.executor.id = :userId
+                OR (o.status = 'PUBLISHED' AND o.acceptDeadline > :now)
+            )
+            """)
+    Optional<OrderEntity> findVisible(Long id, Long userId, java.time.Instant now);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM OrderEntity o WHERE o.id = :id")
     Optional<OrderEntity> findForUpdate(@Param("id") Long id);
@@ -56,5 +65,5 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
                               WHERE r.order.id = o.id AND r.executor.id = :executorId)
             ORDER BY o.createdAt DESC, o.id DESC
             """)
-    List<OrderEntity> findAvailableForExecutor(Long executorId, java.time.Instant now, Pageable page);
+    Slice<OrderEntity> findAvailableForExecutor(Long executorId, java.time.Instant now, Pageable page);
 }

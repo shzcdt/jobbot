@@ -34,7 +34,7 @@ public final class OrderTransitions {
 
     public static void require(OrderStatus from, OrderStatus to) {
         if (!canTransition(from, to)) {
-            throw new IllegalStateException("Недопустимый переход статуса: %s → %s".formatted(from, to));
+            throw new BusinessConflictException("Недопустимый переход статуса: %s → %s".formatted(from, to));
         }
     }
 }

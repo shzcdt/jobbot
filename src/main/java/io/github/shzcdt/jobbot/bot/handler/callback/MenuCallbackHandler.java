@@ -72,7 +72,7 @@ public class MenuCallbackHandler implements CallbackHandler {
     }
 
     private OutgoingMessage availableOrders(BotUpdate update) {
-        List<OrderEntity> available = orderQueryService.availableForExecutor(userService.getOrCreate(update.telegramUserId(), update.username()).getId(), FIRST_PAGE);
+        List<OrderEntity> available = orderQueryService.availableForExecutor(userId(update), FIRST_PAGE).getContent();
         if (available.isEmpty()) {
             return OutgoingMessage.of(update.chatId(), "📭 Доступных заказов пока нет. Загляни позже.");
         }
@@ -86,7 +86,7 @@ public class MenuCallbackHandler implements CallbackHandler {
     }
 
     private OutgoingMessage myOrders(BotUpdate update) {
-        List<OrderEntity> orders = orderQueryService.ordersOfCustomer(userService.getOrCreate(update.telegramUserId(), update.username()).getId(), FIRST_PAGE);
+        List<OrderEntity> orders = orderQueryService.ordersOfCustomer(userId(update), FIRST_PAGE).getContent();
         if (orders.isEmpty()) {
             return OutgoingMessage.of(update.chatId(), "📭 Ты ещё не размещал заказов. «➕ Разместить задание» в меню.");
         }
@@ -113,7 +113,7 @@ public class MenuCallbackHandler implements CallbackHandler {
     }
 
     private OutgoingMessage myJobs(BotUpdate update) {
-        List<OrderEntity> jobs = orderQueryService.jobsOfExecutor(userService.getOrCreate(update.telegramUserId(), update.username()).getId(), FIRST_PAGE);
+        List<OrderEntity> jobs = orderQueryService.jobsOfExecutor(userId(update), FIRST_PAGE).getContent();
         if (jobs.isEmpty()) {
             return OutgoingMessage.of(update.chatId(), "📭 У тебя ещё нет заказов в работе. Загляни в «🛠 Найти заказ».");
         }
@@ -134,6 +134,10 @@ public class MenuCallbackHandler implements CallbackHandler {
             }
         });
         return OutgoingMessage.withButtons(update.chatId(), text.toString().trim(), buttons);
+    }
+
+    private Long userId(BotUpdate update) {
+        return userService.getOrCreate(update.telegramUserId(), update.username()).getId();
     }
 
     private String ruStatus(io.github.shzcdt.jobbot.domain.OrderStatus status) {

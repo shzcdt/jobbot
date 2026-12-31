@@ -1,5 +1,6 @@
 package io.github.shzcdt.jobbot.wallet;
 
+import io.github.shzcdt.jobbot.domain.BusinessConflictException;
 import io.github.shzcdt.jobbot.domain.OrderEntity;
 import io.github.shzcdt.jobbot.domain.UserEntity;
 import java.math.BigDecimal;
@@ -56,7 +57,7 @@ public class WalletService {
             BigDecimal posted = postings.amountFor(previous.get().getId(), userAccount.getId());
             if (posted.compareTo(amount) != 0
                     || !java.util.Objects.equals(previous.get().getDescription(), description)) {
-                throw new IllegalStateException("Ключ пополнения уже использован для другого запроса");
+                throw new BusinessConflictException("Ключ пополнения уже использован для другого запроса");
             }
             return previous.get();
         }

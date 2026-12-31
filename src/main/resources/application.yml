@@ -5,8 +5,13 @@ spring:
     scheduling:
       pool:
         size: 2
+  mvc:
+    problemdetails:
+      enabled: true
   data:
     redis:
+      repositories:
+        enabled: false
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       connect-timeout: 500ms
@@ -51,6 +56,17 @@ bot:
 
 
 jobbot:
+  api:
+    accounts:
+      - subject: ${JOBBOT_API_CUSTOMER_ID:10001}
+        role: MEMBER
+        token: ${JOBBOT_API_CUSTOMER_TOKEN:}
+      - subject: ${JOBBOT_API_EXECUTOR_ID:10002}
+        role: MEMBER
+        token: ${JOBBOT_API_EXECUTOR_TOKEN:}
+      - subject: ${JOBBOT_API_OPERATOR_ID:10003}
+        role: OPERATOR
+        token: ${JOBBOT_API_OPERATOR_TOKEN:}
   dialog:
     redis-enabled: ${JOBBOT_REDIS_ENABLED:false}
     ttl: ${JOBBOT_DIALOG_TTL:PT30M}
@@ -60,6 +76,10 @@ jobbot:
     consumer-enabled: ${JOBBOT_NOTIFICATIONS_ENABLED:false}
 
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   health:
     redis:
       enabled: ${JOBBOT_REDIS_ENABLED:false}

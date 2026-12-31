@@ -34,7 +34,7 @@ public class ReviewService {
         if (rating < 1 || rating > 5) {
             throw new IllegalArgumentException("Оценка должна быть от 1 до 5 звёзд");
         }
-        OrderEntity order = orders.findForUpdate(orderId).orElseThrow();
+        OrderEntity order = orders.findForUpdate(orderId).orElseThrow(OrderNotFoundException::new);
         if (order.getStatus() != OrderStatus.COMPLETED) {
             throw new IllegalStateException("Отзыв можно оставить только на завершённый заказ");
         }

@@ -34,6 +34,11 @@ public class UserService {
                 });
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Optional<UserEntity> findByTelegramId(Long telegramId) {
+        return users.findByTelegramId(telegramId);
+    }
+
     @Transactional
     public void setRole(Long telegramId, String username, UserRole role) {
         if (role == null || role == UserRole.ADMIN) {
